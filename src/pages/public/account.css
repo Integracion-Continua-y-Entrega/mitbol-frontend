@@ -31,6 +31,9 @@
 
 .account-card h1 { margin-bottom: 16px; }
 .account-name { margin-bottom: 4px; font-weight: 700; }
+.account-register-prompt { margin: 0; font-size: 0.9rem; }
+.account-register-prompt .account-text-link { margin-top: 0; }
+.account-password-guidance { margin: -10px 0 0; }
 
 .account-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .customer-orders-list { display: grid; gap: 10px; padding: 0; list-style: none; }

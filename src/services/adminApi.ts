@@ -20,6 +20,13 @@ export interface LoginResponse extends SessionResponse {
   csrf_token: string
 }
 
+export interface CustomerRegistrationInput {
+  name: string
+  phone: string
+  email: string
+  password: string
+}
+
 export interface ProductAvailabilityResponse {
   product_id: number
   is_active: boolean
@@ -229,6 +236,14 @@ export async function loginAccount(email: string, password: string): Promise<Log
   })
   setCsrfToken(data.csrf_token)
   return data
+}
+
+export async function registerCustomer(input: CustomerRegistrationInput): Promise<void> {
+  await adminFetch('/api/auth/register', {
+    method: 'POST',
+    publicAuth: true,
+    body: JSON.stringify(input),
+  })
 }
 
 export async function requestPasswordRecovery(email: string): Promise<void> {

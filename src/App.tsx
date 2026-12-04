@@ -2,7 +2,7 @@ import { Routes, Route, Link, useMatch } from 'react-router-dom'
 import AuthProvider from './context/AuthProvider'
 import { CartProvider } from './context/CartProvider'
 import ConnectionPage from './pages/public/ConnectionPage'
-import CustomerAccountPage from './pages/public/CustomerAccountPage'
+import CustomerAccountPage, { CustomerRegistrationPage } from './pages/public/CustomerAccountPage'
 import CustomerOrdersPage from './pages/public/CustomerOrdersPage'
 import AdminLoginPage from './pages/admin/AdminLoginPage'
 import AdminDashboardPage from './pages/admin/AdminDashboardPage'
@@ -19,6 +19,7 @@ function App() {
         <Routes>
           <Route path="/" element={<ConnectionPage />} />
           <Route path="/perfil" element={<CustomerAccountPage />} />
+          <Route path="/registro" element={<CustomerRegistrationPage />} />
           <Route path="/perfil/pedidos" element={<CustomerOrdersPage />} />
           <Route path="/perfil/pedidos/:orderId" element={<CustomerOrdersPage />} />
           <Route path="/recuperar-contrasena" element={<CustomerAccountPage recovery />} />

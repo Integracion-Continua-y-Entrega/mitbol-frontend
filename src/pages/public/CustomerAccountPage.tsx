@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
-import { requestPasswordRecovery } from '../../services/adminApi'
+import { registerCustomer, requestPasswordRecovery } from '../../services/adminApi'
 import { BACKEND_URL } from '../../services/config'
 import { demoAccount, demoProfileEnabled } from '../../services/demoProfile'
 import './account.css'
@@ -46,7 +46,7 @@ export function AccountLayout({ title, children, backTo = '/', backLabel = 'Volv
         <Link className="account-back" to={backTo}>‹ {backLabel}</Link>
         <section className="account-card" aria-labelledby="account-heading">
           <h1 id="account-heading" ref={heading} tabIndex={-1}>{title}</h1>
-          {demoProfileEnabled && <p className="muted">Modo de prueba local. Usa solo la cuenta de prueba.</p>}
+          {demoProfileEnabled && <p className="muted">Modo de prueba local. Usa datos y contraseñas de prueba.</p>}
           {children}
         </section>
       </div>
@@ -61,6 +61,7 @@ function AccountAccess() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const showPasswordReset = state?.passwordReset === true
+  const registeredEmail = typeof state?.registeredEmail === 'string' ? state.registeredEmail : ''
 
   useEffect(() => {
     if (!showPasswordReset) return
@@ -78,7 +79,7 @@ function AccountAccess() {
       const returnTo = state?.returnTo
       if (typeof returnTo === 'string' && /^\/perfil\/pedidos(?:\/[a-z0-9-]+)?(?:\?[^#]*)?$/i.test(returnTo)) {
         navigate(returnTo, { replace: true })
-      } else if (showPasswordReset) {
+      } else if (showPasswordReset || registeredEmail) {
         navigate('/perfil', { replace: true })
       }
     } catch (error) {
@@ -117,10 +118,11 @@ function AccountAccess() {
       ) : (
         <>
           {showPasswordReset && <p className="account-status account-toast" role="status">Contraseña actualizada. Ya puedes iniciar sesión.</p>}
+          {registeredEmail && <p className="account-status" role="status">Tu cuenta se creó correctamente. Ya puedes iniciar sesión.</p>}
           <form className="account-form" onSubmit={signIn}>
             <label>
               Correo electrónico
-              <input type="email" name="email" autoComplete="username" maxLength={254} required />
+              <input type="email" name="email" autoComplete="username" maxLength={254} defaultValue={registeredEmail} required />
             </label>
             <label>
               Contraseña
@@ -131,8 +133,99 @@ function AccountAccess() {
             </button>
           </form>
           <Link className="account-text-link" to={recoveryPath}>¿Olvidaste tu contraseña?</Link>
+          <p className="account-register-prompt">
+            ¿Aún no tienes cuenta?{' '}
+            <Link className="account-text-link" to="/registro" state={{ returnTo: state?.returnTo }}>Regístrate</Link>
+          </p>
         </>
       )}
+    </AccountLayout>
+  )
+}
+
+export function CustomerRegistrationPage() {
+  const { user, loading } = useAuth()
+  const { state } = useLocation()
+  const navigate = useNavigate()
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  if (user) return <Navigate to="/perfil" replace />
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (busy) return
+    const data = new FormData(event.currentTarget)
+    const name = String(data.get('name')).trim()
+    const phone = String(data.get('phone')).trim().replace(/[ ()-]/g, '')
+    const email = String(data.get('email')).trim()
+    const password = String(data.get('password'))
+    const length = Array.from(password).length
+
+    if (!name) {
+      setError('Ingresa tu nombre.')
+      return
+    }
+    if (!/^\+?[0-9]{7,15}$/.test(phone)) {
+      setError('Ingresa un teléfono de 7 a 15 dígitos, con código de país si corresponde.')
+      return
+    }
+    if (length < minimumPasswordLength) {
+      setError(`${passwordGuidance}.`)
+      return
+    }
+    if (length > 1024) {
+      setError('La contraseña ingresada es demasiado larga.')
+      return
+    }
+    if (password !== data.get('confirmation')) {
+      setError('Las contraseñas no coinciden.')
+      return
+    }
+
+    setError('')
+    setBusy(true)
+    try {
+      const input = { name, phone, email, password }
+      await (demoProfileEnabled ? demoAccount.register(input) : registerCustomer(input))
+      navigate('/perfil', { replace: true, state: { registeredEmail: email, returnTo: state?.returnTo } })
+    } catch (error) {
+      setError(errorMessage(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <AccountLayout title="Crear cuenta" backTo="/perfil" backLabel="Volver al inicio de sesión">
+      {demoProfileEnabled && <p className="muted">Para la prueba local, usa un correo que termine en .test.</p>}
+      {error && <p className="account-error" role="alert">{error}</p>}
+      <form className="account-form" onSubmit={submit}>
+        <label>
+          Nombre
+          <input type="text" name="name" autoComplete="name" maxLength={100} required />
+        </label>
+        <label>
+          Teléfono
+          <input type="tel" name="phone" autoComplete="tel" required />
+        </label>
+        <label>
+          Correo electrónico
+          <input type="email" name="email" autoComplete="email" maxLength={254} required />
+        </label>
+        <label>
+          Contraseña
+          <input type="password" name="password" autoComplete="new-password" aria-describedby="registration-password-guidance" required />
+        </label>
+        <p className="muted account-password-guidance" id="registration-password-guidance">{passwordGuidance}.</p>
+        <label>
+          Confirmar contraseña
+          <input type="password" name="confirmation" autoComplete="new-password" required />
+        </label>
+        <button className="btn-primary" type="submit" disabled={busy || loading}>
+          {busy ? 'Creando cuenta…' : 'Crear cuenta'}
+        </button>
+      </form>
     </AccountLayout>
   )
 }
