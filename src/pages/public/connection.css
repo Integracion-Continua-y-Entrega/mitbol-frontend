@@ -215,3 +215,134 @@ h3 { font-size: 1.05rem; }
 .public-tag-pill, .variant-mini-tag { display: inline-flex; font-size: 0.65rem; font-weight: 600; padding: 0.2rem 0.55rem; border-radius: 99px; background: var(--mitbol-primary-soft); color: var(--mitbol-primary-dark); border: 1px solid #627d3230; }
 .spotlight-card .public-tags-row { margin: 0; }
 .detail-sheet > .public-tags-row { margin-top: 14px; }
+
+/* Carrito, Checkout y Seguimiento (Bloque 1) */
+.add-to-cart-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 1.25rem 0 0.75rem;
+}
+
+.add-to-cart-btn {
+  flex: 1;
+}
+
+.cart-view {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.cart-subtabs {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.cart-layout {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 1.25rem;
+  align-items: start;
+}
+
+.cart-panel {
+  background: #ffffff;
+  border: 1px solid var(--mitbol-border, #e2e8f0);
+  border-radius: 16px;
+  padding: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.cart-items-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.cart-item-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding-bottom: 0.85rem;
+  border-bottom: 1px solid var(--mitbol-border, #e2e8f0);
+}
+
+.cart-item-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.cart-item-complements {
+  color: #475569;
+  font-size: 0.82rem;
+}
+
+.cart-qty-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.cart-qty-value {
+  min-width: 1.5rem;
+  text-align: center;
+  font-weight: 700;
+}
+
+.modality-selector {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.65rem;
+}
+
+.cart-form-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.cart-summary-box {
+  background: #f8fafc;
+  border-radius: 12px;
+  padding: 1rem;
+}
+
+.summary-totals {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin-top: 0.5rem;
+}
+
+.summary-line {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.95rem;
+}
+
+.summary-line.total-line {
+  border-top: 1px solid #cbd5e1;
+  padding-top: 0.5rem;
+  margin-top: 0.25rem;
+  font-size: 1.05rem;
+}
+
+.cart-submit-btn {
+  width: 100%;
+}
+
+.tracking-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 0.5rem;
+}
