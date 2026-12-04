@@ -4,6 +4,14 @@ import { requestApi } from './config'
 type Result<T> = { key: string; status: 'success'; data: T } | { key: string; status: 'error'; message: string }
 
 export function useApi<T>(path: string, parse: (value: unknown) => T) {
+  const request = useCallback(
+    (path: string, signal: AbortSignal) => requestApi(path, signal).then(parse),
+    [parse],
+  )
+  return useRequest(path, request)
+}
+
+export function useRequest<T>(path: string, request: (path: string, signal: AbortSignal) => Promise<T>) {
   const [attempt, setAttempt] = useState(0)
   const [result, setResult] = useState<Result<T> | null>(null)
   const key = `${path}:${attempt}`
@@ -11,8 +19,7 @@ export function useApi<T>(path: string, parse: (value: unknown) => T) {
 
   useEffect(() => {
     const controller = new AbortController()
-    requestApi(path, controller.signal)
-      .then(parse)
+    request(path, controller.signal)
       .then((data) => {
         if (!controller.signal.aborted) setResult({ key, status: 'success', data })
       })
@@ -20,7 +27,7 @@ export function useApi<T>(path: string, parse: (value: unknown) => T) {
         if (!controller.signal.aborted) setResult({ key, status: 'error', message: error instanceof Error ? error.message : 'Error inesperado al consultar el backend.' })
       })
     return () => controller.abort()
-  }, [path, parse, key])
+  }, [path, request, key])
 
   return {
     result: result?.key === key ? result : { status: 'loading' as const },

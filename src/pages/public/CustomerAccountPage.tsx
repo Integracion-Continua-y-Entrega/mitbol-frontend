@@ -28,7 +28,12 @@ function errorMessage(error: unknown) {
   return error.message
 }
 
-function AccountLayout({ title, children }: { title: string; children: ReactNode }) {
+export function AccountLayout({ title, children, backTo = '/', backLabel = 'Volver al menú' }: {
+  title: string
+  children: ReactNode
+  backTo?: string
+  backLabel?: string
+}) {
   const heading = useRef<HTMLHeadingElement>(null)
 
   useEffect(() => {
@@ -38,7 +43,7 @@ function AccountLayout({ title, children }: { title: string; children: ReactNode
   return (
     <main className="account-page">
       <div className="account-content">
-        <Link className="account-back" to="/">‹ Volver al menú</Link>
+        <Link className="account-back" to={backTo}>‹ {backLabel}</Link>
         <section className="account-card" aria-labelledby="account-heading">
           <h1 id="account-heading" ref={heading} tabIndex={-1}>{title}</h1>
           {demoProfileEnabled && <p className="muted">Modo de prueba local. Usa solo la cuenta de prueba.</p>}
@@ -70,7 +75,12 @@ function AccountAccess() {
     setError('')
     try {
       await login(String(data.get('email')).trim(), String(data.get('password')))
-      if (showPasswordReset) navigate('/perfil', { replace: true })
+      const returnTo = state?.returnTo
+      if (typeof returnTo === 'string' && /^\/perfil\/pedidos(?:\/[a-z0-9-]+)?(?:\?[^#]*)?$/i.test(returnTo)) {
+        navigate(returnTo, { replace: true })
+      } else if (showPasswordReset) {
+        navigate('/perfil', { replace: true })
+      }
     } catch (error) {
       setError(errorMessage(error))
     } finally {
@@ -97,9 +107,12 @@ function AccountAccess() {
         <>
           <p className="account-name">{user.name}</p>
           <p className="muted">{user.email}</p>
-          <button className="btn-outlined" type="button" onClick={signOut} disabled={busy}>
-            {busy ? 'Cerrando sesión…' : 'Cerrar sesión'}
-          </button>
+          <div className="account-actions">
+            <Link className="btn-primary" to="/perfil/pedidos">Mis pedidos</Link>
+            <button className="btn-outlined" type="button" onClick={signOut} disabled={busy}>
+              {busy ? 'Cerrando sesión…' : 'Cerrar sesión'}
+            </button>
+          </div>
         </>
       ) : (
         <>

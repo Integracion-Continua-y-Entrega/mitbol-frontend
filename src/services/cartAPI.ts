@@ -1,4 +1,5 @@
 import { API_URL } from './config'
+import { adminFetch, fetchCurrentSession } from './adminApi'
 
 export type OrderModality = 'dine_in' | 'pickup'
 
@@ -213,13 +214,21 @@ export function createOrderIdempotencyKey(): string {
 
 export async function submitOrder(
   input: OrderSubmissionInput,
-  idempotencyKey: string
+  idempotencyKey: string,
+  accountId?: number,
 ): Promise<OrderSubmissionResponse> {
-  return cartFetch<OrderSubmissionResponse>('/api/orders', {
+  const request = {
     method: 'POST',
     headers: { 'Idempotency-Key': idempotencyKey },
     body: JSON.stringify(input),
-  })
+  }
+  if (accountId === undefined) return cartFetch<OrderSubmissionResponse>('/api/orders', request)
+
+  const session = await fetchCurrentSession()
+  if (session.user.account_id !== accountId) {
+    throw new Error('La cuenta cambió. Vuelve a iniciar sesión y revisa tu carrito.')
+  }
+  return adminFetch<OrderSubmissionResponse>('/api/orders', request)
 }
 
 export async function fetchGuestOrderTracking(

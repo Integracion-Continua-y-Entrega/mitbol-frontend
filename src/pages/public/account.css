@@ -32,6 +32,26 @@
 .account-card h1 { margin-bottom: 16px; }
 .account-name { margin-bottom: 4px; font-weight: 700; }
 
+.account-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.customer-orders-list { display: grid; gap: 10px; padding: 0; list-style: none; }
+.customer-orders-list a {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid var(--mitbol-border);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.customer-orders-list a:hover { background: var(--mitbol-primary-soft); }
+.customer-orders-list .muted,
+.customer-order-detail p,
+.customer-order-detail h2 { margin: 0; }
+.customer-order-detail { display: grid; gap: 10px; overflow-wrap: anywhere; }
+.customer-order-detail .cart-item-info { min-width: 0; }
+.customer-order-totals { display: grid; gap: 6px; margin: 0; }
+.customer-order-totals > div { display: flex; justify-content: space-between; gap: 8px; }
+.customer-order-totals dd { margin: 0; }
+
 .account-form,
 .account-form label {
   display: grid;

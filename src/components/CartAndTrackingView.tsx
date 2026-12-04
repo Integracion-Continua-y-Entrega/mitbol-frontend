@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { useAuth } from '../context/AuthContext'
 import { useCart } from '../context/CartContext'
 import {
   cancelGuestOrder,
@@ -16,6 +18,8 @@ import type {
   OrderTrackingResponse,
 } from '../services/cartAPI'
 import { formatPrice } from '../services/menu'
+import { demoProfileEnabled } from '../services/demoProfile'
+import OrderItems from './OrderItems'
 
 type SubTab = 'cart' | 'tracking'
 
@@ -32,6 +36,9 @@ interface TrackingState {
 }
 
 export default function CartAndTrackingView({ onBackToMenu }: { onBackToMenu: () => void }) {
+  const navigate = useNavigate()
+  const { user, loading: loadingAccount } = useAuth()
+  const accountId = demoProfileEnabled ? undefined : user?.account_id
   const {
     items,
     guestOrders,
@@ -161,7 +168,7 @@ export default function CartAndTrackingView({ onBackToMenu }: { onBackToMenu: ()
 
   const handleSubmitOrder = async (e: FormEvent) => {
     e.preventDefault()
-    if (items.length === 0) return
+    if (items.length === 0 || loadingAccount || submitting) return
 
     setSubmitting(true)
     setSubmitError(null)
@@ -177,17 +184,22 @@ export default function CartAndTrackingView({ onBackToMenu }: { onBackToMenu: ()
       await validateOrderModality(modalityData)
 
       const input = { cart: { items: apiItems }, data: modalityData }
-      const payload = JSON.stringify(input)
+      const payload = JSON.stringify([accountId ?? null, input])
       if (orderAttempt.current?.payload !== payload) {
         orderAttempt.current = { payload, key: createOrderIdempotencyKey() }
       }
 
-      const created = await submitOrder(input, orderAttempt.current.key)
+      const created = await submitOrder(input, orderAttempt.current.key, accountId)
 
       orderAttempt.current = null
       clearCart()
       setCustomerName('')
       setCustomerPhone('')
+
+      if (accountId !== undefined && !created.tracking) {
+        navigate(`/perfil/pedidos/${encodeURIComponent(created.order_id)}`, { state: { orderSubmitted: true } })
+        return
+      }
 
       if (created.tracking?.token) {
         saveGuestOrder({
@@ -419,7 +431,7 @@ export default function CartAndTrackingView({ onBackToMenu }: { onBackToMenu: ()
               <button
                 type="submit"
                 className="btn-primary cart-submit-btn"
-                disabled={submitting || loadingSummary || Boolean(summaryError) || !summary}
+                disabled={loadingAccount || submitting || loadingSummary || Boolean(summaryError) || !summary}
               >
                 {submitting ? 'Enviando solicitud…' : 'Enviar solicitud de pedido'}
               </button>
@@ -428,6 +440,7 @@ export default function CartAndTrackingView({ onBackToMenu }: { onBackToMenu: ()
         )
       ) : (
         <div className="tracking-layout">
+          {accountId !== undefined && <Link className="btn-outlined" to="/perfil/pedidos">Ver pedidos de mi cuenta</Link>}
           {guestOrders.length === 0 ? (
             <div className="notice">
               <p>Aún no has enviado solicitudes de pedido desde este navegador.</p>
@@ -480,23 +493,7 @@ export default function CartAndTrackingView({ onBackToMenu }: { onBackToMenu: ()
                     </p>
                   </div>
 
-                  <ul className="cart-items-list" style={{ marginTop: '1rem' }}>
-                    {trackingData.items.map((line, idx) => (
-                      <li key={`${line.selection.product_variant_id}-${idx}`} className="cart-item-row">
-                        <div className="cart-item-info">
-                          <strong>
-                            {line.quantity} × {line.selection.product_name} ({line.selection.variant_name})
-                          </strong>
-                          {line.selection.complements.length > 0 && (
-                            <small className="cart-item-complements">
-                              Extras: {line.selection.complements.map((c) => c.name).join(', ')}
-                            </small>
-                          )}
-                        </div>
-                        <strong>{formatPrice(line.subtotal, trackingData.currency)}</strong>
-                      </li>
-                    ))}
-                  </ul>
+                  <OrderItems items={trackingData.items} currency={trackingData.currency} />
 
                   <div className="tracking-actions">
                     {activeSavedOrder && (
