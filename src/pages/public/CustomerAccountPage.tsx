@@ -1,18 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import { requestPasswordRecovery } from '../../services/adminApi'
 import { BACKEND_URL } from '../../services/config'
+import { demoAccount, demoProfileEnabled } from '../../services/demoProfile'
 import './account.css'
 
 const recoveryPath = '/recuperar-contrasena'
 const recoveryMessage = 'Si tu cuenta está habilitada y el servicio de correo está disponible, recibirás un enlace con las instrucciones.'
+const minimumPasswordLength = demoProfileEnabled ? 8 : 15
+const passwordGuidance = `La contraseña debe tener al menos ${minimumPasswordLength} caracteres`
 
 function errorMessage(error: unknown) {
   if (
     error instanceof TypeError &&
     import.meta.env.DEV &&
+    !demoProfileEnabled &&
     BACKEND_URL.replace(/\/+$/, '') === 'https://mitbol-backend.onrender.com' &&
     window.location.origin !== 'http://localhost:5173'
   ) {
@@ -37,6 +41,7 @@ function AccountLayout({ title, children }: { title: string; children: ReactNode
         <Link className="account-back" to="/">‹ Volver al menú</Link>
         <section className="account-card" aria-labelledby="account-heading">
           <h1 id="account-heading" ref={heading} tabIndex={-1}>{title}</h1>
+          {demoProfileEnabled && <p className="muted">Modo de prueba local. Usa solo la cuenta de prueba.</p>}
           {children}
         </section>
       </div>
@@ -50,6 +55,13 @@ function AccountAccess() {
   const { state } = useLocation()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const showPasswordReset = state?.passwordReset === true
+
+  useEffect(() => {
+    if (!showPasswordReset) return
+    const timeout = window.setTimeout(() => navigate('/perfil', { replace: true }), 6000)
+    return () => window.clearTimeout(timeout)
+  }, [navigate, showPasswordReset])
 
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -58,7 +70,7 @@ function AccountAccess() {
     setError('')
     try {
       await login(String(data.get('email')).trim(), String(data.get('password')))
-      if (state?.passwordReset) navigate('/perfil', { replace: true })
+      if (showPasswordReset) navigate('/perfil', { replace: true })
     } catch (error) {
       setError(errorMessage(error))
     } finally {
@@ -91,7 +103,7 @@ function AccountAccess() {
         </>
       ) : (
         <>
-          {state?.passwordReset && <p className="account-status" role="status">Contraseña actualizada. Ya puedes iniciar sesión.</p>}
+          {showPasswordReset && <p className="account-status account-toast" role="status">Contraseña actualizada. Ya puedes iniciar sesión.</p>}
           <form className="account-form" onSubmit={signIn}>
             <label>
               Correo electrónico
@@ -115,6 +127,7 @@ function AccountAccess() {
 function RecoveryRequest() {
   const [error, setError] = useState('')
   const [sent, setSent] = useState(false)
+  const [demoToken, setDemoToken] = useState<string>()
   const [busy, setBusy] = useState(false)
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -123,7 +136,16 @@ function RecoveryRequest() {
     setBusy(true)
     setError('')
     try {
-      await requestPasswordRecovery(email)
+      if (demoProfileEnabled) {
+        const result = await demoAccount.recover(email)
+        if (!result.token) {
+          setError('Escribe el correo de la cuenta de prueba para generar el enlace local.')
+          return
+        }
+        setDemoToken(result.token)
+      } else {
+        await requestPasswordRecovery(email)
+      }
       setSent(true)
     } catch (error) {
       setError(errorMessage(error))
@@ -134,7 +156,12 @@ function RecoveryRequest() {
 
   return (
     <AccountLayout title="Recuperar contraseña">
-      {sent ? <p className="account-status" role="status">{recoveryMessage}</p> : (
+      {sent ? (
+        <>
+          <p className="account-status" role="status">{demoToken ? 'Se generó el enlace local de recuperación.' : recoveryMessage}</p>
+          {demoToken && <Link className="account-text-link" to={`${recoveryPath}#token=${demoToken}`}>Abrir enlace de prueba</Link>}
+        </>
+      ) : (
         <>
           <p className="muted">Escribe el correo de tu cuenta para solicitar un enlace de recuperación.</p>
           {error && <p className="account-error" role="alert">{error}</p>}
@@ -156,9 +183,9 @@ function RecoveryRequest() {
 
 function PasswordReset({ token }: { token: string }) {
   const { loading, resetPassword } = useAuth()
-  const navigate = useNavigate()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [completed, setCompleted] = useState(false)
   const validToken = /^[A-Za-z0-9_-]{43}$/.test(token)
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -166,8 +193,12 @@ function PasswordReset({ token }: { token: string }) {
     const data = new FormData(event.currentTarget)
     const password = String(data.get('password'))
     const length = Array.from(password).length
-    if (length < 15 || length > 1024) {
-      setError('La contraseña debe tener entre 15 y 1024 caracteres.')
+    if (length < minimumPasswordLength) {
+      setError(`${passwordGuidance}.`)
+      return
+    }
+    if (length > 1024) {
+      setError('La contraseña ingresada es demasiado larga.')
       return
     }
     if (password !== data.get('confirmation')) {
@@ -178,7 +209,7 @@ function PasswordReset({ token }: { token: string }) {
     setError('')
     try {
       await resetPassword(token, password)
-      navigate('/perfil', { replace: true, state: { passwordReset: true } })
+      setCompleted(true)
     } catch (error) {
       setError(errorMessage(error))
     } finally {
@@ -186,11 +217,13 @@ function PasswordReset({ token }: { token: string }) {
     }
   }
 
+  if (completed) return <Navigate to="/perfil" replace state={{ passwordReset: true }} />
+
   return (
     <AccountLayout title="Restablecer contraseña">
       {validToken ? (
         <>
-          <p className="muted" id="password-guidance">Usa al menos 15 caracteres.</p>
+          <p className="muted" id="password-guidance">{passwordGuidance}.</p>
           {error && <p className="account-error" role="alert">{error}</p>}
           <form className="account-form" onSubmit={submit}>
             <label>

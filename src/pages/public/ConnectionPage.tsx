@@ -13,7 +13,6 @@ import {
   getVariantTagNames,
   parseCategories,
   parseMenu,
-  parseMenuTags,
   parseProduct,
   resolveProductConfiguration,
   sumMenuPrices,
@@ -259,7 +258,6 @@ export default function ConnectionPage() {
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(null)
   const [uncategorizedOnly, setUncategorizedOnly] = useState(false)
-  const [selectedTagIds, setSelectedTagIds] = useState<number[]>([])
 
   const menuPath = useMemo(
     () =>
@@ -267,27 +265,23 @@ export default function ConnectionPage() {
         q: searchQuery,
         categoryId: selectedCategoryId,
         uncategorized: uncategorizedOnly,
-        tagIds: selectedTagIds,
       }),
-    [searchQuery, selectedCategoryId, uncategorizedOnly, selectedTagIds]
+    [searchQuery, selectedCategoryId, uncategorizedOnly]
   )
 
   const { result, retry } = useApi(menuPath, parseMenu)
   const { result: categoriesResult, retry: retryCategories } = useApi('/api/categories', parseCategories)
-  const { result: tagsResult, retry: retryTags } = useApi('/api/menu/tags', parseMenuTags)
 
   const [cachedMenu, setCachedMenu] = useState<MenuResponse | null>(null)
   if (result.status === 'success' && result.data !== cachedMenu) setCachedMenu(result.data)
   const activeMenu = result.status === 'success' ? result.data : cachedMenu
 
   const categories = categoriesResult.status === 'success' && categoriesResult.data ? categoriesResult.data.categories : []
-  const menuTags = tagsResult.status === 'success' && tagsResult.data ? tagsResult.data : []
 
   const refreshAll = useCallback(() => {
     retry()
     retryCategories()
-    retryTags()
-  }, [retry, retryCategories, retryTags])
+  }, [retry, retryCategories])
 
   useMenuSync(refreshAll, result.status !== 'loading')
 
@@ -296,20 +290,13 @@ export default function ConnectionPage() {
   const selectedButtonRef = useRef<HTMLButtonElement | null>(null)
 
   const hasActiveFilters = Boolean(
-    searchQuery.trim() || selectedCategoryId !== null || uncategorizedOnly || selectedTagIds.length > 0
+    searchQuery.trim() || selectedCategoryId !== null || uncategorizedOnly
   )
 
   const clearFilters = () => {
     setSearchQuery('')
     setSelectedCategoryId(null)
     setUncategorizedOnly(false)
-    setSelectedTagIds([])
-  }
-
-  const toggleTagFilter = (tagId: number) => {
-    setSelectedTagIds(current =>
-      current.includes(tagId) ? current.filter(id => id !== tagId) : [...current, tagId]
-    )
   }
 
   const spotlightProducts = useMemo(() => {
@@ -420,10 +407,11 @@ export default function ConnectionPage() {
                     )}
                   </div>
 
-                  <div className="catalog-toolbar" role="group" aria-label="Categorías del menú">
+                  <div className="catalog-toolbar category-filter-row" role="group" aria-label="Categorías del menú">
                     <button
                       type="button"
                       className={`catalog-chip ${selectedCategoryId === null && !uncategorizedOnly ? 'active' : ''}`}
+                      aria-pressed={selectedCategoryId === null && !uncategorizedOnly}
                       onClick={() => {
                         setSelectedCategoryId(null)
                         setUncategorizedOnly(false)
@@ -436,6 +424,7 @@ export default function ConnectionPage() {
                         key={cat.category_id}
                         type="button"
                         className={`catalog-chip ${selectedCategoryId === cat.category_id && !uncategorizedOnly ? 'active' : ''}`}
+                        aria-pressed={selectedCategoryId === cat.category_id && !uncategorizedOnly}
                         onClick={() => {
                           setSelectedCategoryId(cat.category_id)
                           setUncategorizedOnly(false)
@@ -447,6 +436,7 @@ export default function ConnectionPage() {
                     <button
                       type="button"
                       className={`catalog-chip ${uncategorizedOnly ? 'active' : ''}`}
+                      aria-pressed={uncategorizedOnly}
                       onClick={() => {
                         setSelectedCategoryId(null)
                         setUncategorizedOnly(prev => !prev)
@@ -456,25 +446,6 @@ export default function ConnectionPage() {
                     </button>
                   </div>
 
-                  {menuTags.length > 0 && (
-                    <div className="catalog-toolbar tags-filter-toolbar" role="group" aria-label="Filtrar por etiquetas">
-                      {menuTags.map(tag => {
-                        const isTagSelected = selectedTagIds.includes(tag.tag_id)
-                        return (
-                          <button
-                            key={tag.tag_id}
-                            type="button"
-                            aria-pressed={isTagSelected}
-                            className={`public-tag-pill filter-tag-btn ${isTagSelected ? 'selected' : ''}`}
-                            onClick={() => toggleTagFilter(tag.tag_id)}
-                          >
-                            {isTagSelected ? '✓ ' : '# '}
-                            {tag.name}
-                          </button>
-                        )
-                      })}
-                    </div>
-                  )}
                 </div>
 
                 <div id="menu-list" className="section-heading menu-list-heading">

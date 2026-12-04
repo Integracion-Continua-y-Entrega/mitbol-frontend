@@ -1,4 +1,4 @@
-import { Routes, Route, Link } from 'react-router-dom'
+import { Routes, Route, Link, useMatch } from 'react-router-dom'
 import AuthProvider from './context/AuthProvider'
 import { CartProvider } from './context/CartProvider'
 import ConnectionPage from './pages/public/ConnectionPage'
@@ -6,11 +6,15 @@ import CustomerAccountPage from './pages/public/CustomerAccountPage'
 import AdminLoginPage from './pages/admin/AdminLoginPage'
 import AdminDashboardPage from './pages/admin/AdminDashboardPage'
 import ProtectedRoute from './routes/ProtectedRoute'
+import { demoProfileEnabled } from './services/demoProfile'
 
 function App() {
+  const adminRoute = useMatch('/admin/*')
+  const demo = demoProfileEnabled && !adminRoute
+
   return (
-    <AuthProvider>
-      <CartProvider>
+    <CartProvider>
+      <AuthProvider key={demo ? 'demo' : 'remote'} demo={demo}>
         <Routes>
           <Route path="/" element={<ConnectionPage />} />
           <Route path="/perfil" element={<CustomerAccountPage />} />
@@ -38,8 +42,8 @@ function App() {
             }
           />
         </Routes>
-      </CartProvider>
-    </AuthProvider>
+      </AuthProvider>
+    </CartProvider>
   )
 }
 
