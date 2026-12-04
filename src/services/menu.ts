@@ -1,5 +1,20 @@
 import { ApiError } from './api.ts'
 
+export interface MenuCategory {
+  category_id: number
+  name: string
+  color: string | null
+}
+
+export interface MenuCategoriesResponse {
+  categories: MenuCategory[]
+}
+
+export interface MenuTag {
+  tag_id: number
+  name: string
+}
+
 export interface MenuVariant {
   product_variant_id: number
   name: string
@@ -24,6 +39,9 @@ export interface MenuProduct {
   price_max: string | null
   has_price_range: boolean
   variants: MenuVariant[]
+  category?: MenuCategory | null
+  is_featured?: boolean
+  is_new?: boolean
 }
 
 export interface MenuResponse { currency: string; products: MenuProduct[] }
@@ -31,6 +49,7 @@ export interface ProductResponse { currency: string; product: MenuProduct | null
 
 export interface NormalizedComplement {
   id: string
+  catalogId: number | null
   name: string
   price: string | null
   isAvailable: boolean
@@ -43,12 +62,35 @@ export interface NormalizedModifierGroup {
   complements: NormalizedComplement[]
 }
 
+export interface MenuFilterParams {
+  q?: string
+  tagIds?: number[]
+  categoryId?: number | null
+  uncategorized?: boolean
+}
+
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function nullableString(value: unknown): boolean {
   return value === null || typeof value === 'string'
+}
+
+function optionalBoolean(value: unknown): boolean {
+  return value === undefined || typeof value === 'boolean'
+}
+
+function category(value: unknown): value is MenuCategory {
+  return record(value) && Number.isInteger(value.category_id) && typeof value.name === 'string' && nullableString(value.color)
+}
+
+function optionalCategory(value: unknown): boolean {
+  return value === undefined || value === null || category(value)
+}
+
+function menuTag(value: unknown): value is MenuTag {
+  return record(value) && Number.isInteger(value.tag_id) && typeof value.name === 'string'
 }
 
 function variant(value: unknown): boolean {
@@ -63,6 +105,7 @@ function product(value: unknown): boolean {
     && typeof value.is_active === 'boolean' && typeof value.is_available === 'boolean'
     && typeof value.can_order === 'boolean' && nullableString(value.price_min) && nullableString(value.price_max)
     && typeof value.has_price_range === 'boolean' && Array.isArray(value.variants) && value.variants.every(variant)
+    && optionalCategory(value.category) && optionalBoolean(value.is_featured) && optionalBoolean(value.is_new)
 }
 
 export function parseMenu(value: unknown): MenuResponse | null {
@@ -81,15 +124,53 @@ export function parseProduct(value: unknown): ProductResponse | null {
   return value as unknown as ProductResponse
 }
 
+export function parseCategories(value: unknown): MenuCategoriesResponse | null {
+  if (value === null) return null
+  if (!record(value) || !Array.isArray(value.categories) || !value.categories.every(category)) {
+    throw new ApiError('La respuesta de categorías no coincide con el contrato público esperado.')
+  }
+  return value as unknown as MenuCategoriesResponse
+}
+
+export function parseMenuTags(value: unknown): MenuTag[] | null {
+  if (value === null) return null
+  if (!Array.isArray(value) || !value.every(menuTag)) {
+    throw new ApiError('La respuesta de etiquetas del menú no coincide con el contrato público esperado.')
+  }
+  return value as MenuTag[]
+}
+
+export function buildMenuQueryPath(filters: MenuFilterParams = {}): string {
+  const params = new URLSearchParams()
+  const q = filters.q?.trim()
+  if (q) params.set('q', q)
+  if (filters.uncategorized) {
+    params.set('uncategorized', 'true')
+  } else if (typeof filters.categoryId === 'number' && filters.categoryId > 0) {
+    params.set('category_id', String(filters.categoryId))
+  }
+  if (Array.isArray(filters.tagIds)) {
+    for (const id of filters.tagIds) {
+      if (Number.isInteger(id) && id > 0) {
+        params.append('tag_id', String(id))
+      }
+    }
+  }
+  const qs = params.toString()
+  return qs ? `/api/menu?${qs}` : '/api/menu'
+}
+
 export function formatPrice(price: string | null, currency: string): string {
   // Se conserva la precisión decimal enviada por el backend, sin asumir moneda.
   return price === null ? 'Precio no informado' : `${price} ${currency}`
 }
 
+const menuPricePattern = /^\d+(\.\d+)?$/
+
 export function sumMenuPrices(prices: (string | null)[]): string | null {
   const decimals: { units: bigint; scale: number }[] = []
   for (const price of prices) {
-    if (price === null || !/^\d+(\.\d+)?$/.test(price)) return null
+    if (price === null || !menuPricePattern.test(price)) return null
     const [whole, fraction = ''] = price.split('.')
     decimals.push({ units: BigInt(whole + fraction), scale: fraction.length })
   }
@@ -192,15 +273,19 @@ export function normalizeVariantModifiers(rawModifiers?: unknown[], variantId?: 
     const complements: NormalizedComplement[] = rawOptions.flatMap((opt, optIdx) => {
       if (!record(opt) || typeof opt.name !== 'string') return []
       const rawPrice = opt.price ?? opt.additional_price ?? opt.extra_price ?? null
-      const priceStr = typeof rawPrice === 'string'
+      const priceStr = typeof rawPrice === 'string' && menuPricePattern.test(rawPrice)
         ? rawPrice
-        : typeof rawPrice === 'number'
+        : typeof rawPrice === 'number' && Number.isFinite(rawPrice) && rawPrice >= 0
           ? rawPrice.toFixed(2)
           : null
       const isAvailable = opt.can_order !== false && opt.is_available !== false && opt.is_active !== false
+      const rawId = opt.product_complement_id ?? opt.complement_id ?? opt.id
+      const numericId = typeof rawId === 'string' && /^\d+$/.test(rawId) ? Number(rawId) : rawId
+      const catalogId = typeof numericId === 'number' && Number.isSafeInteger(numericId) && numericId > 0 ? numericId : null
 
       return [{
-        id: String(opt.product_complement_id ?? opt.complement_id ?? opt.id ?? `variant-${variantId}-option-${modIdx}-${optIdx}`),
+        id: String(catalogId ?? `variant-${variantId}-option-${modIdx}-${optIdx}`),
+        catalogId,
         name: opt.name,
         price: priceStr,
         isAvailable,
@@ -214,4 +299,35 @@ export function normalizeVariantModifiers(rawModifiers?: unknown[], variantId?: 
       complements,
     }]
   })
+}
+
+export function canOrderMenuVariant(product: MenuProduct, variant: MenuVariant): boolean {
+  return product.is_active && product.is_available && product.can_order && variant.is_available && variant.can_order
+    && menuPricePattern.test(variant.price)
+}
+
+export function resolveProductConfiguration(product: MenuProduct, variantId: number | null, selectedKeys: string[]) {
+  const variant = product.variants.find(item => item.product_variant_id === variantId)
+  const canOrder = variant !== undefined && canOrderMenuVariant(product, variant)
+  const groups = normalizeVariantModifiers(variant?.modifiers, variantId ?? undefined).map(group => ({
+    ...group,
+    complements: group.complements.map(option => ({
+      ...option,
+      key: JSON.stringify([group.id, option.id]),
+      isAvailable: canOrder && group.isAvailable && option.isAvailable && option.catalogId !== null && option.price !== null,
+    })),
+  }))
+  const selected = new Map<string, NormalizedComplement>()
+  for (const option of groups.flatMap(group => group.complements)) {
+    if (option.isAvailable && selectedKeys.includes(option.key)) selected.set(option.key, option)
+  }
+  const complements = [...selected.values()]
+  const estimate = variant ? sumMenuPrices([variant.price, ...complements.map(option => option.price)]) : null
+  const configuration = canOrder && estimate !== null && selected.size === selectedKeys.length ? {
+    productId: product.product_id,
+    variantId: variant.product_variant_id,
+    complementIds: complements.flatMap(option => option.catalogId === null ? [] : [option.catalogId]),
+    estimatedPrice: estimate,
+  } : null
+  return { groups, selectedKeys: [...selected.keys()], configuration }
 }

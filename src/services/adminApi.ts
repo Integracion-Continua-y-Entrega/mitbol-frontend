@@ -1,5 +1,5 @@
 // La sesión mantiene la comunicación directa con Render; el proxy es público.
-import { BACKEND_URL as API_URL } from './config'
+import { BACKEND_URL as API_URL, requestApi } from './config'
 
 export interface UserResponse {
   account_id: number
@@ -18,6 +18,13 @@ export interface SessionResponse {
 
 export interface LoginResponse extends SessionResponse {
   csrf_token: string
+}
+
+export interface CustomerRegistrationInput {
+  name: string
+  phone: string
+  email: string
+  password: string
 }
 
 export interface ProductAvailabilityResponse {
@@ -40,6 +47,36 @@ export interface VariantAvailabilityResponse {
 export interface DescriptionResponse {
   product_id: number
   description: string | null
+}
+
+export interface ProductHighlightsResponse {
+  product_id: number
+  is_featured: boolean
+  is_new: boolean
+}
+
+export interface ProductHighlightsUpdate {
+  is_featured: boolean
+  is_new: boolean
+}
+
+export type DiscountType =
+  | 'FIXED_PERCENT'
+  | 'FIXED_AMOUNT'
+  | 'VARIABLE_PERCENT'
+  | 'VARIABLE_AMOUNT'
+  | 'DISCOUNT_BY_POINTS'
+
+export interface DiscountRead {
+  discount_id: number
+  loyverse_id: string
+  name: string
+  discount_type: DiscountType
+  value: string | null
+  scope: string
+  is_active: boolean
+  synced_at: string | null
+  created_at: string
 }
 
 export interface ImageResponse {
@@ -81,14 +118,14 @@ export function notifyMenuUpdated() {
       bc.close()
     }
   } catch {
-    // Ignorar si el navegador restringe BroadcastChannel
+    void 0
   }
   try {
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(MENU_SYNC_STORAGE_KEY, timestamp)
     }
   } catch {
-    // Ignorar errores de almacenamiento
+    void 0
   }
 }
 
@@ -126,7 +163,7 @@ async function extractErrorMessage(response: Response): Promise<string> {
         .join(', ')
     }
   } catch {
-    // Respuesta sin cuerpo JSON
+    void 0
   }
   if (response.status === 401) return 'Sesión no iniciada o expirada. Inicia sesión nuevamente.'
   if (response.status === 403) return 'No tienes permisos suficientes o falta validación CSRF.'
@@ -134,21 +171,21 @@ async function extractErrorMessage(response: Response): Promise<string> {
 }
 
 interface AdminRequestOptions extends RequestInit {
-  isLogin?: boolean
+  publicAuth?: boolean
   skipCsrfFetch?: boolean
 }
 
 export async function adminFetch<T>(path: string, options: AdminRequestOptions = {}): Promise<T> {
-  const { isLogin, skipCsrfFetch, headers, ...rest } = options
+  const { publicAuth, skipCsrfFetch, headers, ...rest } = options
   const method = (rest.method || 'GET').toUpperCase()
   const isMutation = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)
 
-  if (isMutation && !isLogin && !memoryCsrfToken && !skipCsrfFetch) {
+  if (isMutation && !publicAuth && !memoryCsrfToken && !skipCsrfFetch) {
     try {
       const csrfData = await fetchCsrfToken()
       setCsrfToken(csrfData.csrf_token)
     } catch {
-      // Continuar para que el backend devuelva el código HTTP correspondiente
+      void 0
     }
   }
 
@@ -161,7 +198,7 @@ export async function adminFetch<T>(path: string, options: AdminRequestOptions =
     reqHeaders['Content-Type'] = 'application/json'
   }
 
-  if (isLogin) {
+  if (publicAuth) {
     reqHeaders['X-CSRF-Protection'] = '1'
   } else if (isMutation && memoryCsrfToken) {
     reqHeaders['X-CSRF-Token'] = memoryCsrfToken
@@ -191,14 +228,39 @@ export async function adminFetch<T>(path: string, options: AdminRequestOptions =
 }
 
 // Autenticación y Sesión
-export async function loginAdmin(email: string, password: string): Promise<LoginResponse> {
+export async function loginAccount(email: string, password: string): Promise<LoginResponse> {
   const data = await adminFetch<LoginResponse>('/api/auth/login', {
     method: 'POST',
-    isLogin: true,
+    publicAuth: true,
     body: JSON.stringify({ email, password }),
   })
   setCsrfToken(data.csrf_token)
   return data
+}
+
+export async function registerCustomer(input: CustomerRegistrationInput): Promise<void> {
+  await adminFetch('/api/auth/register', {
+    method: 'POST',
+    publicAuth: true,
+    body: JSON.stringify(input),
+  })
+}
+
+export async function requestPasswordRecovery(email: string): Promise<void> {
+  await adminFetch('/api/auth/password-recovery', {
+    method: 'POST',
+    publicAuth: true,
+    body: JSON.stringify({ email }),
+  })
+}
+
+export async function resetAccountPassword(token: string, newPassword: string): Promise<void> {
+  await adminFetch('/api/auth/reset-password', {
+    method: 'POST',
+    publicAuth: true,
+    body: JSON.stringify({ token, new_password: newPassword }),
+  })
+  setCsrfToken(null)
 }
 
 export async function fetchCurrentSession(): Promise<SessionResponse> {
@@ -217,6 +279,27 @@ export async function logoutAdmin(): Promise<void> {
   } finally {
     setCsrfToken(null)
   }
+}
+
+export async function logoutAllAdmin(): Promise<void> {
+  try {
+    await adminFetch<unknown>('/api/auth/logout-all', { method: 'POST' })
+  } finally {
+    setCsrfToken(null)
+  }
+}
+
+export async function changeAdminPassword(
+  currentPassword: string,
+  newPassword: string
+): Promise<void> {
+  await adminFetch<unknown>('/api/auth/change-password', {
+    method: 'POST',
+    body: JSON.stringify({
+      current_password: currentPassword,
+      new_password: newPassword,
+    }),
+  })
 }
 
 // HU-007: Disponibilidad de Productos y Variantes
@@ -248,7 +331,7 @@ export async function updateVariantAvailability(
   })
 }
 
-// HU-005: Descripciones
+// HU-005: Descripciones e Indicadores Destacados (Highlights)
 export async function getProductDescription(productId: number): Promise<DescriptionResponse> {
   return adminFetch<DescriptionResponse>(`/api/admin/products/${productId}/description`)
 }
@@ -260,6 +343,20 @@ export async function updateProductDescription(
   return adminFetch<DescriptionResponse>(`/api/admin/products/${productId}/description`, {
     method: 'PATCH',
     body: JSON.stringify({ description }),
+  })
+}
+
+export async function getProductHighlights(productId: number): Promise<ProductHighlightsResponse> {
+  return adminFetch<ProductHighlightsResponse>(`/api/admin/products/${productId}/highlights`)
+}
+
+export async function updateProductHighlights(
+  productId: number,
+  payload: ProductHighlightsUpdate
+): Promise<ProductHighlightsResponse> {
+  return adminFetch<ProductHighlightsResponse>(`/api/admin/products/${productId}/highlights`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
   })
 }
 
@@ -330,7 +427,17 @@ export async function removeTagFromVariant(variantId: number, tagId: number): Pr
   })
 }
 
+// Descuentos sincronizados desde Loyverse
+export async function getAdminDiscounts(): Promise<DiscountRead[]> {
+  return adminFetch<DiscountRead[]>('/api/admin/discounts')
+}
+
 // HU-004: Configuración pública del QR
 export async function getPublicMenuConfig(): Promise<MenuPublicConfigResponse> {
-  return adminFetch<MenuPublicConfigResponse>('/api/menu/config')
+  const config = await requestApi('/api/menu/config')
+  if (!config || typeof config !== 'object' || !('menu_url' in config) ||
+      (config.menu_url !== null && typeof config.menu_url !== 'string')) {
+    throw new Error('La API devolvió una configuración de QR inválida.')
+  }
+  return { menu_url: config.menu_url }
 }
