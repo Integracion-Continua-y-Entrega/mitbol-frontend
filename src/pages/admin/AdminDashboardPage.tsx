@@ -1141,7 +1141,9 @@ function QrGeneratorSection() {
   const [backendMenuUrl, setBackendMenuUrl] = useState<string | null>(null)
   const [loadingConfig, setLoadingConfig] = useState(true)
   const [configError, setConfigError] = useState<string | null>(null)
-  const [useFallbackOrigin, setUseFallbackOrigin] = useState(false)
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const [localUrl, setLocalUrl] = useState(() => import.meta.env.DEV ? import.meta.env.VITE_LOCAL_MENU_URL?.trim() ?? '' : '')
+  const [localUrlError, setLocalUrlError] = useState<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -1163,8 +1165,23 @@ function QrGeneratorSection() {
     }
   }, [])
 
-  const localOriginUrl = typeof window !== 'undefined' ? `${window.location.origin}/` : 'http://localhost:5173/'
-  const activeUrl = backendMenuUrl || (useFallbackOrigin ? localOriginUrl : null)
+  function generateLocalQr(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    try {
+      const url = new URL(localUrl.trim())
+      const hostname = url.hostname.replace(/\.$/, '')
+      const isLoopback = /^(localhost|.+\.localhost|127\.(\d+\.){2}\d+|0\.0\.0\.0|\[::1\]|\[::\])$/.test(hostname)
+      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || isLoopback) {
+        throw new Error('Se requiere una dirección de red.')
+      }
+      setPreviewUrl(`${url.origin}/`)
+      setLocalUrlError(null)
+    } catch {
+      setLocalUrlError('Ingresa la dirección Network de Vite para Wi‑Fi, con http:// y el puerto.')
+    }
+  }
+
+  const activeUrl = previewUrl || backendMenuUrl
 
   const qrMatrix = useMemo(() => {
     if (!activeUrl) return null
@@ -1198,20 +1215,44 @@ function QrGeneratorSection() {
 
           {!backendMenuUrl && (
             <div className="notice" role="status">
-              <div>
-                <strong>Aviso de configuración (`menu_url: null`):</strong>
-                <p className="muted" style={{ margin: '0.25rem 0 0' }}>
-                  El backend aún no tiene una dirección pública permanente configurada en `GET /api/menu/config`. Puedes previsualizar y probar el código QR utilizando la dirección actual del navegador (`{localOriginUrl}`).
-                </p>
-              </div>
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={() => setUseFallbackOrigin((prev) => !prev)}
-              >
-                {useFallbackOrigin ? 'Ocultar QR de prueba local' : 'Generar con dirección actual'}
-              </button>
+              <p>El backend aún no tiene una dirección pública para el QR del restaurante.</p>
+              {!import.meta.env.DEV && (
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => setPreviewUrl(current => current ? null : `${window.location.origin}/`)}
+                >
+                  {previewUrl ? 'Ocultar QR de prueba' : 'Generar con dirección actual'}
+                </button>
+              )}
             </div>
+          )}
+
+          {import.meta.env.DEV && (
+            <form className="panel admin-form" onSubmit={generateLocalQr}>
+              <label className="form-field">
+                Dirección Wi‑Fi para el QR de prueba
+                <input
+                  type="url"
+                  value={localUrl}
+                  onChange={event => {
+                    setLocalUrl(event.target.value)
+                    setLocalUrlError(null)
+                  }}
+                  placeholder="http://192.168.1.25:5173/"
+                  required
+                />
+              </label>
+              {localUrlError && <p className="notice error" role="alert">{localUrlError}</p>}
+              <div className="hero-actions">
+                <button type="submit" className="btn-secondary">Generar QR de prueba</button>
+                {previewUrl && (
+                  <button type="button" className="btn-outlined" onClick={() => setPreviewUrl(null)}>
+                    {backendMenuUrl ? 'Mostrar QR público' : 'Ocultar QR de prueba'}
+                  </button>
+                )}
+              </div>
+            </form>
           )}
 
           {activeUrl && qrMatrix && (

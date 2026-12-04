@@ -1,5 +1,5 @@
 // La sesión mantiene la comunicación directa con Render; el proxy es público.
-import { BACKEND_URL as API_URL } from './config'
+import { BACKEND_URL as API_URL, requestApi } from './config'
 
 export interface UserResponse {
   account_id: number
@@ -419,5 +419,10 @@ export async function getAdminDiscounts(): Promise<DiscountRead[]> {
 
 // HU-004: Configuración pública del QR
 export async function getPublicMenuConfig(): Promise<MenuPublicConfigResponse> {
-  return adminFetch<MenuPublicConfigResponse>('/api/menu/config')
+  const config = await requestApi('/api/menu/config')
+  if (!config || typeof config !== 'object' || !('menu_url' in config) ||
+      (config.menu_url !== null && typeof config.menu_url !== 'string')) {
+    throw new Error('La API devolvió una configuración de QR inválida.')
+  }
+  return { menu_url: config.menu_url }
 }
