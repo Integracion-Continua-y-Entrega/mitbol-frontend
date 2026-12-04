@@ -164,16 +164,16 @@ async function extractErrorMessage(response: Response): Promise<string> {
 }
 
 interface AdminRequestOptions extends RequestInit {
-  isLogin?: boolean
+  publicAuth?: boolean
   skipCsrfFetch?: boolean
 }
 
 export async function adminFetch<T>(path: string, options: AdminRequestOptions = {}): Promise<T> {
-  const { isLogin, skipCsrfFetch, headers, ...rest } = options
+  const { publicAuth, skipCsrfFetch, headers, ...rest } = options
   const method = (rest.method || 'GET').toUpperCase()
   const isMutation = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)
 
-  if (isMutation && !isLogin && !memoryCsrfToken && !skipCsrfFetch) {
+  if (isMutation && !publicAuth && !memoryCsrfToken && !skipCsrfFetch) {
     try {
       const csrfData = await fetchCsrfToken()
       setCsrfToken(csrfData.csrf_token)
@@ -191,7 +191,7 @@ export async function adminFetch<T>(path: string, options: AdminRequestOptions =
     reqHeaders['Content-Type'] = 'application/json'
   }
 
-  if (isLogin) {
+  if (publicAuth) {
     reqHeaders['X-CSRF-Protection'] = '1'
   } else if (isMutation && memoryCsrfToken) {
     reqHeaders['X-CSRF-Token'] = memoryCsrfToken
@@ -221,14 +221,31 @@ export async function adminFetch<T>(path: string, options: AdminRequestOptions =
 }
 
 // Autenticación y Sesión
-export async function loginAdmin(email: string, password: string): Promise<LoginResponse> {
+export async function loginAccount(email: string, password: string): Promise<LoginResponse> {
   const data = await adminFetch<LoginResponse>('/api/auth/login', {
     method: 'POST',
-    isLogin: true,
+    publicAuth: true,
     body: JSON.stringify({ email, password }),
   })
   setCsrfToken(data.csrf_token)
   return data
+}
+
+export async function requestPasswordRecovery(email: string): Promise<void> {
+  await adminFetch('/api/auth/password-recovery', {
+    method: 'POST',
+    publicAuth: true,
+    body: JSON.stringify({ email }),
+  })
+}
+
+export async function resetAccountPassword(token: string, newPassword: string): Promise<void> {
+  await adminFetch('/api/auth/reset-password', {
+    method: 'POST',
+    publicAuth: true,
+    body: JSON.stringify({ token, new_password: newPassword }),
+  })
+  setCsrfToken(null)
 }
 
 export async function fetchCurrentSession(): Promise<SessionResponse> {

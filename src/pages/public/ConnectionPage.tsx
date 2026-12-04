@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import ProductCard from '../../components/ProductCard'
 import ProductImage from '../../components/ProductImage'
 import { canOrderMenuVariant, formatPrice, formatRepresentativePrice, getProductImageUrls, getVariantTagNames, parseMenu, parseProduct, resolveProductConfiguration, sumMenuPrices } from '../../services/menu'
@@ -9,11 +10,12 @@ import './connection.css'
 
 type PublicView = 'menu' | 'loyalty'
 
-function Icon({ name }: { name: PublicView | 'back' | 'leaf' }) {
+function Icon({ name }: { name: PublicView | 'back' | 'leaf' | 'profile' }) {
   const paths = {
     menu: 'M5 3v7m3-7v7m3-7v7M5 7h6m-3 3v11M19 3c-3 3-4 7-4 10h4m0-10v18',
     loyalty: 'M12 20.5 4.5 13a4.8 4.8 0 0 1 6.8-6.8l.7.7.7-.7a4.8 4.8 0 0 1 6.8 6.8L12 20.5Z',
     back: 'm14 5-7 7 7 7M7 12h14',
+    profile: 'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2',
     leaf: 'M12 21c-8-2-10-8-9-13 5 0 8 2 9 6m0 7c8-2 10-8 9-13-5 0-8 2-9 6m0 7V3m0 0c-3 3-4 7 0 11 4-4 3-8 0-11Z',
   }
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]} /></svg>
@@ -202,7 +204,14 @@ export default function ConnectionPage() {
   return (
     <div className={view === 'loyalty' ? 'connection-page loyalty-open' : 'connection-page'}>
       <a className="skip-link" href={view === 'loyalty' ? '#loyalty-heading' : selectedId !== null ? '#detail-heading' : '#catalog-heading'}>Ir al contenido</a>
-      <header className="site-header"><div className="header-inner">{selectedId !== null && <button className="back-button" aria-label="Cerrar detalle y volver al menú" onClick={closeDetail}><Icon name="back" /></button>}<a className="brand" href="/" aria-label="mitbol · Cocina Saludable"><MitbolLogo /></a><nav className="desktop-nav" aria-label="Navegación principal">{navigation}</nav></div></header>
+      <header className="site-header">
+        <div className="header-inner">
+          {selectedId !== null && <button className="back-button" aria-label="Cerrar detalle y volver al menú" onClick={closeDetail}><Icon name="back" /></button>}
+          <a className="brand" href="/" aria-label="mitbol · Cocina Saludable"><MitbolLogo /></a>
+          <nav className="desktop-nav" aria-label="Navegación principal">{navigation}</nav>
+          <Link className="profile-link" to="/perfil" aria-label="Mi perfil"><Icon name="profile" /></Link>
+        </div>
+      </header>
       <main className={selectedId !== null ? 'main-content showing-detail' : 'main-content'}>
         <div hidden={view !== 'menu' || selectedId !== null}>
           <section className="catalog" aria-labelledby="catalog-heading" aria-live="polite">

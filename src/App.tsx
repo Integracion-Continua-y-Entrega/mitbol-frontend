@@ -1,6 +1,7 @@
 import { Routes, Route, Link } from 'react-router-dom'
 import AuthProvider from './context/AuthProvider'
 import ConnectionPage from './pages/public/ConnectionPage'
+import CustomerAccountPage from './pages/public/CustomerAccountPage'
 import AdminLoginPage from './pages/admin/AdminLoginPage'
 import AdminDashboardPage from './pages/admin/AdminDashboardPage'
 import ProtectedRoute from './routes/ProtectedRoute'
@@ -10,6 +11,8 @@ function App() {
     <AuthProvider>
       <Routes>
         <Route path="/" element={<ConnectionPage />} />
+        <Route path="/perfil" element={<CustomerAccountPage />} />
+        <Route path="/recuperar-contrasena" element={<CustomerAccountPage recovery />} />
         <Route path="/admin" element={<AdminLoginPage />} />
         <Route
           path="/admin/dashboard"

@@ -1,19 +1,18 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { Navigate, useNavigate } from 'react-router-dom'
+import { Navigate } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import '../public/connection.css'
 import './admin.css'
 
 export default function AdminLoginPage() {
-  const { user, loading, login } = useAuth()
-  const navigate = useNavigate()
+  const { user, canAccessAdmin, loading, login } = useAuth()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  if (!loading && user) {
+  if (!loading && canAccessAdmin) {
     return <Navigate to="/admin/dashboard" replace />
   }
 
@@ -23,7 +22,6 @@ export default function AdminLoginPage() {
     setSubmitting(true)
     try {
       await login(email.trim(), password)
-      navigate('/admin/dashboard', { replace: true })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No fue posible iniciar sesión.')
     } finally {
@@ -54,6 +52,11 @@ export default function AdminLoginPage() {
               <p>{error}</p>
             </div>
           )}
+          {user && !canAccessAdmin && (
+            <div className="notice error" role="alert">
+              <p>El panel requiere una cuenta del personal de mitbol.</p>
+            </div>
+          )}
 
           <form onSubmit={handleSubmit} className="admin-form">
             <label className="form-field">
@@ -80,8 +83,8 @@ export default function AdminLoginPage() {
               />
             </label>
 
-            <button type="submit" className="btn-primary login-submit" disabled={submitting}>
-              {submitting ? 'Verificando credenciales…' : 'Iniciar sesión'}
+            <button type="submit" className="btn-primary login-submit" disabled={loading || submitting}>
+              {submitting ? 'Verificando credenciales…' : loading ? 'Verificando sesión…' : 'Iniciar sesión'}
             </button>
           </form>
         </section>
