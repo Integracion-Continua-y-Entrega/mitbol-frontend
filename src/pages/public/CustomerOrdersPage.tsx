@@ -6,7 +6,7 @@ import { demoProfileEnabled } from '../../services/demoProfile'
 import { formatPrice } from '../../services/menu'
 import { useRequest } from '../../services/useApi'
 import { AccountLayout } from './CustomerAccountPage'
-import type { OrderModality } from '../../services/cartAPI'
+import type { OrderModality } from '../../services/cartApi'
 
 const ordersPath = '/perfil/pedidos'
 const pageSize = 25

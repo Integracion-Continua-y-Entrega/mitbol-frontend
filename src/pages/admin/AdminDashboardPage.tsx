@@ -37,10 +37,12 @@ import { useApi } from '../../services/useApi'
 import { downloadQrAsPng, generateQrMatrix } from '../../utils/qr'
 import '../public/connection.css'
 import './admin.css'
+import AdminOrdersPanel from '../../components/AdminOrdersPanel'
 
-type AdminTab = 'catalog' | 'availability' | 'enrich' | 'discounts' | 'qr' | 'security'
+type AdminTab = 'orders' | 'catalog' | 'availability' | 'enrich' | 'discounts' | 'qr' | 'security'
 
 const ADMIN_TABS: { id: AdminTab; label: string; adminOnly?: boolean }[] = [
+  { id: 'orders', label: 'Pedidos' },
   { id: 'availability', label: 'Disponibilidad' },
   { id: 'catalog', label: 'Catálogo sincronizado' },
   { id: 'enrich', label: 'Enriquecer productos', adminOnly: true },
@@ -1389,6 +1391,7 @@ export default function AdminDashboardPage() {
           )}
           {activeData && (
             <>
+              {activeTab === 'orders' && <AdminOrdersPanel currency={currency} />}
               {activeTab === 'availability' && (
                 <AvailabilitySection products={products} currency={currency} onUpdated={retry} />
               )}

@@ -1,5 +1,5 @@
 import { adminFetch } from './adminApi'
-import type { OrderTrackingResponse } from './cartAPI'
+import type { OrderTrackingResponse } from './cartApi'
 
 type CustomerOrder = OrderTrackingResponse & { can_cancel: boolean }
 type CustomerOrderSummary = Omit<CustomerOrder, 'items' | 'applied_discounts' | 'pending_discounts' | 'coupon' | 'discounts_status'>

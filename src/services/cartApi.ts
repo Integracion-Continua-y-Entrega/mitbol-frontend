@@ -110,6 +110,15 @@ export interface OrderTrackingResponse extends OrderSummaryResponse {
   status: string
   created_at: string
   modality: OrderModality
+  rejection_reason?: string | null
+  reason?: string | null
+  history?: OrderTrackingHistoryItem[]
+}
+
+export interface OrderTrackingHistoryItem {
+  status: string
+  reason?: string | null
+  created_at?: string
 }
 
 export interface OrderCancellationResponse {

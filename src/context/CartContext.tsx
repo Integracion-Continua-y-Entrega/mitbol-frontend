@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react'
-import type { CartItemInput } from '../services/cartAPI'
+import type { CartItemInput } from '../services/cartApi'
 
 export interface LocalCartComplement {
   id: number

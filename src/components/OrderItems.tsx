@@ -1,4 +1,4 @@
-import type { OrderSummaryResponse } from '../services/cartAPI'
+import type { OrderSummaryResponse } from '../services/cartApi'
 import { formatPrice } from '../services/menu'
 
 export default function OrderItems({ items, currency }: Pick<OrderSummaryResponse, 'items' | 'currency'>) {

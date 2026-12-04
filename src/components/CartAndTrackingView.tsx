@@ -1,25 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { useAuth } from '../context/AuthContext'
 import { useCart } from '../context/CartContext'
 import {
   cancelGuestOrder,
-  createOrderIdempotencyKey,
   fetchCartSummary,
   fetchGuestOrderTracking,
   submitOrder,
   validateOrderModality,
-} from '../services/cartAPI'
+} from '../services/cartApi'
 import type {
   OrderModality,
   OrderModalityData,
   OrderSummaryResponse,
   OrderTrackingResponse,
-} from '../services/cartAPI'
+} from '../services/cartApi'
 import { formatPrice } from '../services/menu'
-import { demoProfileEnabled } from '../services/demoProfile'
-import OrderItems from './OrderItems'
 
 type SubTab = 'cart' | 'tracking'
 
@@ -35,10 +30,57 @@ interface TrackingState {
   error: string | null
 }
 
+function getRejectionReason(tracking: OrderTrackingResponse | null): string | null {
+  if (!tracking) return null
+  if (tracking.rejection_reason?.trim()) return tracking.rejection_reason.trim()
+  if (tracking.reason?.trim()) return tracking.reason.trim()
+  const rejectedEntry = [...(tracking.history ?? [])]
+    .reverse()
+    .find((entry) => entry.status === 'Rechazado' && entry.reason?.trim())
+  return rejectedEntry?.reason?.trim() ?? null
+}
+
+function getStatusPillClass(status: string): string {
+  switch (status) {
+    case 'Solicitud recibida':
+      return 'guest-status-badge status-pending'
+    case 'Confirmado':
+    case 'En preparación':
+    case 'Listo para recoger':
+      return 'guest-status-badge status-active'
+    case 'Servido':
+    case 'Entregado':
+    case 'Completado':
+      return 'guest-status-badge status-done'
+    case 'Rechazado':
+      return 'guest-status-badge status-rejected'
+    case 'Cancelado':
+      return 'guest-status-badge status-cancelled'
+    default:
+      return 'guest-status-badge'
+  }
+}
+
+function formatShortDate(iso: string): string {
+  try {
+    return new Date(iso).toLocaleString('es-MX', {
+      dateStyle: 'short',
+      timeStyle: 'short',
+    })
+  } catch {
+    return iso
+  }
+}
+
+function formatSubmitErrorMessage(err: unknown): string {
+  const raw = err instanceof Error ? err.message : 'No se pudo enviar tu solicitud de pedido.'
+  if (/match pattern|phone/i.test(raw)) {
+    return 'Solo ingresa números en el campo de teléfono (de 7 a 15 dígitos).'
+  }
+  return raw
+}
+
 export default function CartAndTrackingView({ onBackToMenu }: { onBackToMenu: () => void }) {
-  const navigate = useNavigate()
-  const { user, loading: loadingAccount } = useAuth()
-  const accountId = demoProfileEnabled ? undefined : user?.account_id
   const {
     items,
     guestOrders,
@@ -58,8 +100,9 @@ export default function CartAndTrackingView({ onBackToMenu }: { onBackToMenu: ()
   const [modality, setModality] = useState<OrderModality>('dine_in')
   const [customerName, setCustomerName] = useState('')
   const [customerPhone, setCustomerPhone] = useState('')
+  const [phoneError, setPhoneError] = useState<string | null>(null)
 
-  // Resumen calculado en backend (HU-019) sin setState síncrono en useEffect
+  // Resumen calculado en backend (HU-019)
   const apiItems = useMemo(() => toApiItems(), [toApiItems])
   const summaryKey = useMemo(
     () => (apiItems.length === 0 ? '' : JSON.stringify({ items: apiItems, modality })),
@@ -74,7 +117,7 @@ export default function CartAndTrackingView({ onBackToMenu }: { onBackToMenu: ()
   // Envío (HU-021)
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
-  const orderAttempt = useRef<{ payload: string; key: string } | null>(null)
+  const idempotencyKeyRef = useRef<string | null>(null)
 
   // Seguimiento y cancelación (HU-022 y HU-023)
   const [activeOrderId, setActiveOrderId] = useState<string | null>(guestOrders[0]?.orderId ?? null)
@@ -88,6 +131,7 @@ export default function CartAndTrackingView({ onBackToMenu }: { onBackToMenu: ()
   const [cancelFeedback, setCancelFeedback] = useState<string | null>(null)
 
   useEffect(() => {
+    idempotencyKeyRef.current = null
     if (!summaryKey) return
     let cancelled = false
     fetchCartSummary({ items: apiItems, modality })
@@ -146,6 +190,7 @@ export default function CartAndTrackingView({ onBackToMenu }: { onBackToMenu: ()
       trackingState.orderId !== activeOrderId)
   const trackingData = trackingState.orderId === activeOrderId ? trackingState.data : null
   const trackingError = trackingState.orderId === activeOrderId ? trackingState.error : null
+  const rejectionReason = getRejectionReason(trackingData)
 
   const handleManualRefreshTracking = async () => {
     if (!activeSavedOrder) return
@@ -166,15 +211,41 @@ export default function CartAndTrackingView({ onBackToMenu }: { onBackToMenu: ()
     }
   }
 
+  const handlePhoneChange = (value: string) => {
+    setCustomerPhone(value)
+    if (value && !/^\d+$/.test(value)) {
+      setPhoneError('Solo ingresa números en este campo (sin letras, espacios ni guiones).')
+    } else {
+      setPhoneError(null)
+    }
+  }
+
   const handleSubmitOrder = async (e: FormEvent) => {
     e.preventDefault()
-    if (items.length === 0 || loadingAccount || submitting) return
-
-    setSubmitting(true)
-    setSubmitError(null)
+    if (items.length === 0) return
 
     const cleanName = customerName.trim()
     const cleanPhone = customerPhone.trim()
+
+    if (modality === 'pickup') {
+      if (!/^\d+$/.test(cleanPhone)) {
+        const msg = 'Solo ingresa números en el campo de teléfono (sin letras, espacios ni guiones).'
+        setPhoneError(msg)
+        setSubmitError(msg)
+        return
+      }
+      if (cleanPhone.length < 7 || cleanPhone.length > 15) {
+        const msg = 'Ingresa un número de teléfono válido de entre 7 y 15 dígitos.'
+        setPhoneError(msg)
+        setSubmitError(msg)
+        return
+      }
+    }
+
+    setSubmitting(true)
+    setSubmitError(null)
+    setPhoneError(null)
+
     const modalityData: OrderModalityData =
       modality === 'pickup'
         ? { modality: 'pickup', name: cleanName, phone: cleanPhone }
@@ -183,23 +254,25 @@ export default function CartAndTrackingView({ onBackToMenu }: { onBackToMenu: ()
     try {
       await validateOrderModality(modalityData)
 
-      const input = { cart: { items: apiItems }, data: modalityData }
-      const payload = JSON.stringify([accountId ?? null, input])
-      if (orderAttempt.current?.payload !== payload) {
-        orderAttempt.current = { payload, key: createOrderIdempotencyKey() }
+      if (!idempotencyKeyRef.current) {
+        idempotencyKeyRef.current =
+          typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+            ? crypto.randomUUID()
+            : `mitbol-${Date.now()}-${Math.random().toString(36).slice(2)}`
       }
 
-      const created = await submitOrder(input, orderAttempt.current.key, accountId)
+      const created = await submitOrder(
+        {
+          cart: { items: apiItems },
+          data: modalityData,
+        },
+        idempotencyKeyRef.current
+      )
 
-      orderAttempt.current = null
+      idempotencyKeyRef.current = null
       clearCart()
       setCustomerName('')
       setCustomerPhone('')
-
-      if (accountId !== undefined && !created.tracking) {
-        navigate(`/perfil/pedidos/${encodeURIComponent(created.order_id)}`, { state: { orderSubmitted: true } })
-        return
-      }
 
       if (created.tracking?.token) {
         saveGuestOrder({
@@ -219,14 +292,14 @@ export default function CartAndTrackingView({ onBackToMenu }: { onBackToMenu: ()
       setCancelFeedback(null)
       setSubTab('tracking')
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : 'No se pudo enviar tu solicitud de pedido.')
+      setSubmitError(formatSubmitErrorMessage(err))
     } finally {
       setSubmitting(false)
     }
   }
 
-  const handleCancelOrder = async () => {
-    if (!trackingData || !activeSavedOrder) return
+const handleCancelOrder = async () => {
+    if (!trackingData || !activeSavedOrder?.token) return
     const confirmed = window.confirm(
       '¿Seguro que deseas cancelar esta solicitud pendiente? Esta acción no se puede deshacer.'
     )
@@ -251,7 +324,7 @@ export default function CartAndTrackingView({ onBackToMenu }: { onBackToMenu: ()
     }
   }
 
-  const canCancel = activeSavedOrder !== null && trackingData?.status === 'Solicitud recibida'
+  const canCancel = trackingData?.status === 'Solicitud recibida'
 
   return (
     <section className="cart-view" aria-labelledby="cart-view-heading">
@@ -346,7 +419,11 @@ export default function CartAndTrackingView({ onBackToMenu }: { onBackToMenu: ()
                   type="button"
                   className={`variant-option ${modality === 'dine_in' ? 'selected' : ''}`}
                   aria-pressed={modality === 'dine_in'}
-                  onClick={() => setModality('dine_in')}
+                  onClick={() => {
+                    setModality('dine_in')
+                    setPhoneError(null)
+                    setSubmitError(null)
+                  }}
                 >
                   <span className="variant-option-name">Consumo local</span>
                   <small className="muted">En el restaurante</small>
@@ -355,7 +432,10 @@ export default function CartAndTrackingView({ onBackToMenu }: { onBackToMenu: ()
                   type="button"
                   className={`variant-option ${modality === 'pickup' ? 'selected' : ''}`}
                   aria-pressed={modality === 'pickup'}
-                  onClick={() => setModality('pickup')}
+                  onClick={() => {
+                    setModality('pickup')
+                    setSubmitError(null)
+                  }}
                 >
                   <span className="variant-option-name">Para recoger</span>
                   <small className="muted">Pasa por tu pedido</small>
@@ -363,7 +443,7 @@ export default function CartAndTrackingView({ onBackToMenu }: { onBackToMenu: ()
               </div>
 
               <div className="cart-form-fields">
-                <label className="form-field">
+                <label className="cart-form-field">
                   <span>{modality === 'dine_in' ? 'Nombre o alias' : 'Nombre completo'}</span>
                   <input
                     type="text"
@@ -377,15 +457,23 @@ export default function CartAndTrackingView({ onBackToMenu }: { onBackToMenu: ()
                 </label>
 
                 {modality === 'pickup' && (
-                  <label className="form-field">
+                  <label className="cart-form-field">
                     <span>Teléfono de contacto (7 a 15 dígitos)</span>
                     <input
                       type="tel"
+                      inputMode="numeric"
                       required
+                      maxLength={15}
                       value={customerPhone}
-                      onChange={(e) => setCustomerPhone(e.target.value)}
+                      onChange={(e) => handlePhoneChange(e.target.value)}
                       placeholder="Ej. 9211234567"
+                      aria-invalid={Boolean(phoneError)}
                     />
+                    {phoneError && (
+                      <small className="field-error-text" role="alert">
+                        {phoneError}
+                      </small>
+                    )}
                   </label>
                 )}
               </div>
@@ -431,7 +519,7 @@ export default function CartAndTrackingView({ onBackToMenu }: { onBackToMenu: ()
               <button
                 type="submit"
                 className="btn-primary cart-submit-btn"
-                disabled={loadingAccount || submitting || loadingSummary || Boolean(summaryError) || !summary}
+                disabled={submitting || loadingSummary || Boolean(summaryError) || !summary}
               >
                 {submitting ? 'Enviando solicitud…' : 'Enviar solicitud de pedido'}
               </button>
@@ -440,7 +528,6 @@ export default function CartAndTrackingView({ onBackToMenu }: { onBackToMenu: ()
         )
       ) : (
         <div className="tracking-layout">
-          {accountId !== undefined && <Link className="btn-outlined" to="/perfil/pedidos">Ver pedidos de mi cuenta</Link>}
           {guestOrders.length === 0 ? (
             <div className="notice">
               <p>Aún no has enviado solicitudes de pedido desde este navegador.</p>
@@ -449,78 +536,121 @@ export default function CartAndTrackingView({ onBackToMenu }: { onBackToMenu: ()
               </button>
             </div>
           ) : (
-            <>
-              <div className="catalog-toolbar" role="group" aria-label="Solicitudes recientes">
-                {guestOrders.map((order) => (
-                  <button
-                    key={order.orderId}
-                    type="button"
-                    className={`catalog-chip ${activeOrderId === order.orderId ? 'active' : ''}`}
-                    onClick={() => {
-                      setCancelFeedback(null)
-                      setActiveOrderId(order.orderId)
-                    }}
-                  >
-                    Folio #{order.orderId.slice(0, 8)} · {order.status}
-                  </button>
-                ))}
-              </div>
+            <div className="tracking-master-detail">
+              <aside className="guest-orders-sidebar" aria-label="Solicitudes recientes">
+                <h2 className="guest-orders-title">Historial ({guestOrders.length})</h2>
+                <ul className="guest-orders-list">
+                  {guestOrders.map((order) => {
+                    const isSelected = activeOrderId === order.orderId
+                    return (
+                      <li key={order.orderId}>
+                        <button
+                          type="button"
+                          className={`guest-order-list-item ${isSelected ? 'selected' : ''}`}
+                          aria-current={isSelected ? 'true' : undefined}
+                          onClick={() => {
+                            setCancelFeedback(null)
+                            setActiveOrderId(order.orderId)
+                          }}
+                        >
+                          <div className="guest-order-list-top">
+                            <strong>Folio #{order.orderId.slice(0, 8)}</strong>
+                            <span className={getStatusPillClass(order.status)}>{order.status}</span>
+                          </div>
+                          <small className="muted">{formatShortDate(order.createdAt)}</small>
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </aside>
 
-              {loadingTracking && !trackingData && (
-                <div className="notice"><p>Consultando estado actual del pedido…</p></div>
-              )}
+              <div className="tracking-detail-col">
+                {loadingTracking && !trackingData && (
+                  <div className="notice"><p>Consultando estado actual del pedido…</p></div>
+                )}
 
-              {trackingError && (
-                <div className="notice error" role="alert"><p>{trackingError}</p></div>
-              )}
+                {trackingError && (
+                  <div className="notice error" role="alert"><p>{trackingError}</p></div>
+                )}
 
-              {cancelFeedback && (
-                <div className="notice" role="status"><p>{cancelFeedback}</p></div>
-              )}
+                {cancelFeedback && (
+                  <div className="notice" role="status"><p>{cancelFeedback}</p></div>
+                )}
 
-              {trackingData && (
-                <div className="cart-panel">
-                  <div className="detail-title-row">
-                    <div>
-                      <p className="eyebrow">Folio: {trackingData.order_id}</p>
-                      <h2>Estado: {trackingData.status}</h2>
-                      <p className="muted">
-                        Modalidad: <strong>{trackingData.modality === 'pickup' ? 'Para recoger' : 'Consumo local'}</strong>
+                {trackingData && (
+                  <div className="cart-panel">
+                    <div className="detail-title-row">
+                      <div>
+                        <p className="eyebrow">Folio: {trackingData.order_id}</p>
+                        <h2>Estado: {trackingData.status}</h2>
+                        <p className="muted">
+                          Modalidad:{' '}
+                          <strong>
+                            {trackingData.modality === 'pickup' ? 'Para recoger' : 'Consumo local'}
+                          </strong>
+                        </p>
+                      </div>
+                      <p className="price detail-price">
+                        {formatPrice(trackingData.total, trackingData.currency)}
                       </p>
                     </div>
-                    <p className="price detail-price">
-                      {formatPrice(trackingData.total, trackingData.currency)}
-                    </p>
-                  </div>
 
-                  <OrderItems items={trackingData.items} currency={trackingData.currency} />
-
-                  <div className="tracking-actions">
-                    {activeSavedOrder && (
-                      <button
-                        type="button"
-                        className="btn-outlined"
-                        disabled={loadingTracking}
-                        onClick={() => void handleManualRefreshTracking()}
-                      >
-                        {loadingTracking ? 'Actualizando…' : '↻ Actualizar estado'}
-                      </button>
+                    {trackingData.status === 'Rechazado' && (
+                      <div className="notice error rejection-reason-box" role="status">
+                        <p>
+                          <strong>Motivo del rechazo:</strong>{' '}
+                          {rejectionReason ??
+                            'El restaurante no pudo aceptar esta solicitud en este momento.'}
+                        </p>
+                      </div>
                     )}
 
-                    {canCancel && (
-                      <button
-                        type="button"
-                        className="btn-inverted"
-                        disabled={cancelling}
-                        onClick={() => void handleCancelOrder()}
-                      >
-                        {cancelling ? 'Cancelando…' : 'Cancelar solicitud'}
-                      </button>
-                    )}
+                    <ul className="cart-items-list" style={{ marginTop: '1rem' }}>
+                      {trackingData.items.map((line, idx) => (
+                        <li key={`${line.selection.product_variant_id}-${idx}`} className="cart-item-row">
+                          <div className="cart-item-info">
+                            <strong>
+                              {line.quantity} × {line.selection.product_name} ({line.selection.variant_name})
+                            </strong>
+                            {line.selection.complements.length > 0 && (
+                              <small className="cart-item-complements">
+                                Extras: {line.selection.complements.map((c) => c.name).join(', ')}
+                              </small>
+                            )}
+                          </div>
+                          <strong>{formatPrice(line.subtotal, trackingData.currency)}</strong>
+                        </li>
+                      ))}
+                    </ul>
+
+                    <div className="tracking-actions">
+                      {activeSavedOrder && (
+                        <button
+                          type="button"
+                          className="btn-outlined"
+                          disabled={loadingTracking}
+                          onClick={() => void handleManualRefreshTracking()}
+                        >
+                          {loadingTracking ? 'Actualizando…' : '↻ Actualizar estado'}
+                        </button>
+                      )}
+
+                      {canCancel && (
+                        <button
+                          type="button"
+                          className="btn-inverted"
+                          disabled={cancelling}
+                          onClick={() => void handleCancelOrder()}
+                        >
+                          {cancelling ? 'Cancelando…' : 'Cancelar solicitud'}
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
-              )}
-            </>
+                )}
+              </div>
+            </div>
           )}
         </div>
       )}

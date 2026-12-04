@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
-import type { CartItemInput } from '../services/cartAPI'
+import type { CartItemInput } from '../services/cartApi'
 import { CartContext } from './CartContext'
 import type { CartContextValue, LocalCartItem, SavedGuestOrder } from './CartContext'
 
