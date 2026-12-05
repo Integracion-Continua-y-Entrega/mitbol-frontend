@@ -1,5 +1,7 @@
-import { randomBytes } from 'node:crypto'
+import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { join } from 'node:path'
 import type { Plugin } from 'vite'
 
 const demoUser = {
@@ -13,16 +15,92 @@ const demoUser = {
 
 interface DemoAccount {
   user: typeof demoUser
-  password: string
+  passwordHash: string
   recovery?: { token: string; expires: number }
 }
 
 const cookieName = 'mitbol_demo_session'
 const cookieScope = '/__mitbol_demo/account'
+const clearCookie = `${cookieName}=; Path=${cookieScope}; HttpOnly; SameSite=Strict; Max-Age=0`
+const oneDay = 86_400_000
+const conditions = {
+  scope: 'order', minimum_subtotal: '120.00', minimum_quantity: null,
+  modalities: ['dine_in', 'pickup'], product_ids: null, include_complements: null, compatible_discount_ids: null,
+}
+const nextGoal = {
+  goal_id: 'demo-verde', level_name: 'Verde', required_visits: 5,
+  reward_name: '15% en tu siguiente pedido', reward_description: null, valid_days: 14, conditions,
+}
+
+function loyaltyProgress(accountId: number) {
+  const seeded = accountId === demoUser.account_id
+  return {
+    total_visits: seeded ? 3 : 0,
+    current_level: seeded ? { goal_id: 'demo-semilla', level_name: 'Semilla', required_visits: 3 } : null,
+    next_goal: seeded ? { ...nextGoal, remaining_visits: 2 } : {
+      ...nextGoal, goal_id: 'demo-semilla', level_name: 'Semilla', required_visits: 3, remaining_visits: 3,
+      reward_name: 'Cupón de bienvenida',
+    },
+    pending_goals: [],
+  }
+}
+
+function loyaltyCoupons(now: number) {
+  const date = (days: number) => new Date(now + days * oneDay).toISOString()
+  const welcome = {
+    customer_coupon_id: 1, name: 'Cupón de bienvenida', description: 'Beneficio por alcanzar el rango Semilla.',
+    display_status: 'available', source: 'loyalty_reward', conditions, conditions_status: 'defined',
+    discount_type: 'FIXED_PERCENT', discount_value: '10', starts_at: date(-3), expires_at: date(11),
+    loyalty_reward: { required_visits: 3, awarded_at: date(-3) },
+  }
+  return [welcome, {
+    ...welcome, customer_coupon_id: 2, name: 'Promoción de temporada', description: 'Descuento para tu siguiente pedido.',
+    source: 'coupon', loyalty_reward: null, display_status: 'scheduled',
+    discount_type: 'FIXED_AMOUNT', discount_value: '30.00', starts_at: date(2), expires_at: date(9),
+  }]
+}
 
 function reply(response: ServerResponse, status: number, body?: object) {
   response.writeHead(status, { 'Cache-Control': 'no-store', 'Content-Type': 'application/json' })
   response.end(body ? JSON.stringify(body) : undefined)
+}
+
+function hashPassword(password: string, salt = randomBytes(16).toString('hex')) {
+  return `${salt}:${scryptSync(password, salt, 64).toString('hex')}`
+}
+
+function matchesPassword(password: unknown, passwordHash: string) {
+  if (typeof password !== 'string' || password.length > 2048) return false
+  const candidate = hashPassword(password, passwordHash.split(':')[0])
+  return timingSafeEqual(Buffer.from(candidate), Buffer.from(passwordHash))
+}
+
+function loadAccounts(file: string): Map<string, DemoAccount> {
+  let saved: string
+  try {
+    saved = readFileSync(file, 'utf8')
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    return new Map([[demoUser.email, { user: demoUser, passwordHash: hashPassword('Mitbol-Prueba-2026!') }]])
+  }
+  const accounts: DemoAccount[] = JSON.parse(saved)
+  if (!Array.isArray(accounts) || !accounts.some(account => account?.user?.email === demoUser.email)
+    || !accounts.every(account => typeof account?.user?.email === 'string'
+      && /^[a-f0-9]{32}:[a-f0-9]{128}$/.test(account.passwordHash))) {
+    throw new Error('El archivo local de cuentas de prueba no tiene el formato esperado.')
+  }
+  return new Map(accounts.map(({ user, passwordHash }) => [user.email, { user, passwordHash }]))
+}
+
+function saveAccounts(directory: string, file: string, accounts: DemoAccount[]) {
+  mkdirSync(directory, { recursive: true })
+  const pending = join(directory, `.env.accounts-${randomBytes(8).toString('hex')}.tmp`)
+  try {
+    writeFileSync(pending, JSON.stringify(accounts.map(({ user, passwordHash }) => ({ user, passwordHash }))), { mode: 0o600, flag: 'wx' })
+    renameSync(pending, file)
+  } finally {
+    rmSync(pending, { force: true })
+  }
 }
 
 async function readFields(request: IncomingMessage): Promise<Record<string, unknown>> {
@@ -40,20 +118,47 @@ async function readFields(request: IncomingMessage): Promise<Record<string, unkn
 }
 
 export function demoProfile(): Plugin {
-  const accounts = new Map<string, DemoAccount>([
-    [demoUser.email, { user: demoUser, password: 'Mitbol-Prueba-2026!' }],
-  ])
-  const sessions = new Map<string, DemoAccount>()
+  const coupons = loyaltyCoupons(Date.now())
 
   return {
     name: 'mitbol-demo-profile',
     apply: 'serve',
     configureServer(server) {
+      const directory = join(server.config.root, '.mitbol-demo.local')
+      // La regla predeterminada de Vite para .env.* impide servir estos archivos por HTTP.
+      const file = join(directory, '.env.accounts')
+      const accounts = loadAccounts(file)
+      const sessions = new Map<string, DemoAccount>()
+      const persist = (next: DemoAccount[], response: ServerResponse) => {
+        try {
+          saveAccounts(directory, file, next)
+          return true
+        } catch (error) {
+          server.config.logger.error(`No se pudieron guardar las cuentas de prueba: ${String(error)}`)
+          reply(response, 503, { detail: 'No se pudo guardar el cambio en la cuenta local. Inténtalo de nuevo.' })
+          return false
+        }
+      }
+
       server.middlewares.use(cookieScope, async (request, response) => {
-        const route = request.url?.split('?')[0]
+        const url = new URL(request.url ?? '/', 'http://localhost')
+        const route = url.pathname
         const session = request.headers.cookie?.match(/(?:^|;\s*)mitbol_demo_session=([\w-]+)/)?.[1]
+        const signedIn = session ? sessions.get(session) : undefined
         if (request.method === 'GET' && route === '/session') {
-          return reply(response, 200, { user: (session && sessions.get(session)?.user) || null })
+          if (session && !signedIn) response.setHeader('Set-Cookie', clearCookie)
+          return reply(response, 200, { user: signedIn?.user ?? null })
+        }
+        if (request.method === 'GET' && (route === '/loyalty/progress' || route === '/loyalty/wallet')) {
+          if (!signedIn) return reply(response, 401, { detail: 'Inicia sesión para consultar tu lealtad.' })
+          if (route === '/loyalty/progress') return reply(response, 200, loyaltyProgress(signedIn.user.account_id))
+          const limit = Number(url.searchParams.get('limit') ?? '10')
+          const offset = Number(url.searchParams.get('offset') ?? '0')
+          if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100 || !Number.isSafeInteger(offset) || offset < 0) {
+            return reply(response, 422, { detail: 'Página de beneficios inválida.' })
+          }
+          const wallet = signedIn.user.account_id === demoUser.account_id ? coupons : []
+          return reply(response, 200, { coupons: wallet.slice(offset, offset + limit), has_more: offset + limit < wallet.length })
         }
 
         if (request.method !== 'POST') return reply(response, 404, { detail: 'Ruta de prueba desconocida.' })
@@ -72,9 +177,17 @@ export function demoProfile(): Plugin {
         }
         const email = typeof fields.email === 'string' ? fields.email.trim().toLowerCase() : ''
         const account = accounts.get(email)
-        const clearCookie = `${cookieName}=; Path=${cookieScope}; HttpOnly; SameSite=Strict; Max-Age=0`
 
         switch (route) {
+          case '/loyalty/identification': {
+            if (!signedIn) return reply(response, 401, { detail: 'Inicia sesión para generar tu QR.' })
+            const now = Date.now()
+            return reply(response, 201, {
+              qr_payload: `mitbol:demo:loyalty:${randomBytes(32).toString('base64url')}`,
+              issued_at: new Date(now).toISOString(),
+              expires_at: new Date(now + 300_000).toISOString(),
+            })
+          }
           case '/register': {
             const name = typeof fields.name === 'string' ? fields.name.trim() : ''
             const phone = typeof fields.phone === 'string' ? fields.phone : ''
@@ -92,11 +205,13 @@ export function demoProfile(): Plugin {
             }
             const id = accounts.size
             const user = { account_id: id, person_id: id, name, email, roles: [], permissions: [] }
-            accounts.set(email, { user, password })
+            const newAccount = { user, passwordHash: hashPassword(password) }
+            if (!persist([...accounts.values(), newAccount], response)) return
+            accounts.set(email, newAccount)
             return reply(response, 201, { user })
           }
           case '/login': {
-            if (!account || fields.password !== account.password) {
+            if (!account || !matchesPassword(fields.password, account.passwordHash)) {
               return reply(response, 401, { detail: 'Correo o contraseña de prueba incorrectos.' })
             }
             if (session) sessions.delete(session)
@@ -128,7 +243,9 @@ export function demoProfile(): Plugin {
             if (length > 1024) {
               return reply(response, 422, { detail: 'La contraseña ingresada es demasiado larga.' })
             }
-            resetAccount.password = nextPassword
+            const passwordHash = hashPassword(nextPassword)
+            if (!persist(Array.from(accounts.values(), current => current === resetAccount ? { ...current, passwordHash } : current), response)) return
+            resetAccount.passwordHash = passwordHash
             resetAccount.recovery = undefined
             for (const [token, signedInAccount] of sessions) {
               if (signedInAccount === resetAccount || token === session) sessions.delete(token)

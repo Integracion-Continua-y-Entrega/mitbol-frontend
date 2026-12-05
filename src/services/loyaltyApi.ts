@@ -1,5 +1,8 @@
 import { adminFetch } from './adminApi'
 import type { OrderModality } from './cartApi'
+import { requestApi } from './config'
+import { demoProfileEnabled, requestDemoProfile } from './demoProfile'
+import { parseMenu } from './menu'
 
 export interface LoyaltyIdentification {
   qr_payload: string
@@ -23,7 +26,7 @@ interface LoyaltyLevel {
   required_visits: number
 }
 
-interface LoyaltyGoal extends LoyaltyLevel {
+export interface LoyaltyGoal extends LoyaltyLevel {
   remaining_visits: number
   reward_name: string
   reward_description: string | null
@@ -35,6 +38,7 @@ export interface LoyaltyProgress {
   total_visits: number
   current_level: LoyaltyLevel | null
   next_goal: LoyaltyGoal | null
+  pending_goals: LoyaltyGoal[]
 }
 
 export interface WalletCoupon {
@@ -49,6 +53,7 @@ export interface WalletCoupon {
   conditions_status: 'defined' | 'pending'
   discount_type: string | null
   discount_value: string | null
+  loyalty_reward: { required_visits: number; awarded_at: string } | null
 }
 
 export interface LoyaltyWallet {
@@ -57,6 +62,7 @@ export interface LoyaltyWallet {
 }
 
 export function issueLoyaltyIdentification(signal: AbortSignal) {
+  if (demoProfileEnabled) return requestDemoProfile<LoyaltyIdentification>('loyalty/identification', {}, signal)
   return adminFetch<LoyaltyIdentification>('/api/auth/loyalty/identification', {
     method: 'POST',
     body: '{}',
@@ -65,9 +71,15 @@ export function issueLoyaltyIdentification(signal: AbortSignal) {
 }
 
 export function fetchLoyaltyProgress(path: string, signal: AbortSignal) {
+  if (demoProfileEnabled) return requestDemoProfile<LoyaltyProgress>('loyalty/progress', undefined, signal)
   return adminFetch<LoyaltyProgress>(path, { signal })
 }
 
 export function fetchLoyaltyWallet(path: string, signal: AbortSignal) {
+  if (demoProfileEnabled) return requestDemoProfile<LoyaltyWallet>(path.replace('/api/auth/', 'loyalty/'), undefined, signal)
   return adminFetch<LoyaltyWallet>(path, { signal })
+}
+
+export async function fetchLoyaltyMenu(path: string, signal: AbortSignal) {
+  return path ? parseMenu(await requestApi(path, signal)) : null
 }
