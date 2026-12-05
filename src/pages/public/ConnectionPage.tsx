@@ -392,14 +392,16 @@ export default function ConnectionPage() {
 
                 <div className="menu-filters-bar" role="search" aria-label="Filtrar platillos del menú">
                   <div className="menu-search-row">
-                    <input
-                      type="search"
-                      value={searchQuery}
-                      onChange={e => setSearchQuery(e.target.value)}
-                      placeholder="Buscar platillo por nombre…"
-                      aria-label="Buscar platillo por nombre"
-                      className="menu-search-input"
-                    />
+                    <label className="menu-search-field">
+                      Filtrar por nombre
+                      <input
+                        type="search"
+                        value={searchQuery}
+                        onChange={e => setSearchQuery(e.target.value)}
+                        placeholder="Buscar platillo"
+                        className="menu-search-input"
+                      />
+                    </label>
                     {hasActiveFilters && (
                       <button type="button" className="btn-outlined btn-sm" onClick={clearFilters}>
                         Limpiar filtros

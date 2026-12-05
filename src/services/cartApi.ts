@@ -195,10 +195,11 @@ export async function validateCart(input: CartValidationInput): Promise<CartVali
   })
 }
 
-export async function fetchCartSummary(input: CartSummaryInput): Promise<OrderSummaryResponse> {
+export async function fetchCartSummary(input: CartSummaryInput, signal?: AbortSignal): Promise<OrderSummaryResponse> {
   return cartFetch<OrderSummaryResponse>('/api/cart/summary', {
     method: 'POST',
     body: JSON.stringify(input),
+    signal,
   })
 }
 

@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { useAuth } from '../context/AuthContext'
 import { useCart } from '../context/CartContext'
 import {
   cancelGuestOrder,
+  createOrderIdempotencyKey,
   fetchCartSummary,
   fetchGuestOrderTracking,
   submitOrder,
@@ -15,6 +18,8 @@ import type {
   OrderTrackingResponse,
 } from '../services/cartApi'
 import { formatPrice } from '../services/menu'
+import { demoProfileEnabled } from '../services/demoProfile'
+import OrderItems from './OrderItems'
 
 type SubTab = 'cart' | 'tracking'
 
@@ -81,6 +86,9 @@ function formatSubmitErrorMessage(err: unknown): string {
 }
 
 export default function CartAndTrackingView({ onBackToMenu }: { onBackToMenu: () => void }) {
+  const navigate = useNavigate()
+  const { user, loading: loadingAccount } = useAuth()
+  const accountId = demoProfileEnabled ? undefined : user?.account_id
   const {
     items,
     guestOrders,
@@ -104,9 +112,10 @@ export default function CartAndTrackingView({ onBackToMenu }: { onBackToMenu: ()
 
   // Resumen calculado en backend (HU-019)
   const apiItems = useMemo(() => toApiItems(), [toApiItems])
+  const [summaryAttempt, setSummaryAttempt] = useState(0)
   const summaryKey = useMemo(
-    () => (apiItems.length === 0 ? '' : JSON.stringify({ items: apiItems, modality })),
-    [apiItems, modality]
+    () => (apiItems.length === 0 ? '' : JSON.stringify([apiItems, modality, summaryAttempt])),
+    [apiItems, modality, summaryAttempt]
   )
   const [summaryState, setSummaryState] = useState<SummaryState>({
     key: '',
@@ -117,7 +126,7 @@ export default function CartAndTrackingView({ onBackToMenu }: { onBackToMenu: ()
   // Envío (HU-021)
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
-  const idempotencyKeyRef = useRef<string | null>(null)
+  const orderAttempt = useRef<{ payload: string; key: string } | null>(null)
 
   // Seguimiento y cancelación (HU-022 y HU-023)
   const [activeOrderId, setActiveOrderId] = useState<string | null>(guestOrders[0]?.orderId ?? null)
@@ -131,26 +140,27 @@ export default function CartAndTrackingView({ onBackToMenu }: { onBackToMenu: ()
   const [cancelFeedback, setCancelFeedback] = useState<string | null>(null)
 
   useEffect(() => {
-    idempotencyKeyRef.current = null
     if (!summaryKey) return
-    let cancelled = false
-    fetchCartSummary({ items: apiItems, modality })
+    const controller = new AbortController()
+    fetchCartSummary({ items: apiItems, modality }, controller.signal)
       .then((res) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setSummaryState({ key: summaryKey, data: res, error: null })
         }
       })
-      .catch((err) => {
-        if (!cancelled) {
+      .catch((err: unknown) => {
+        if (!controller.signal.aborted) {
           setSummaryState({
             key: summaryKey,
             data: null,
-            error: err instanceof Error ? err.message : 'No se pudo calcular el resumen del pedido.',
+            error: err instanceof Error && !(err instanceof TypeError)
+              ? err.message
+              : 'Se perdió la conexión al calcular el resumen. Inténtalo de nuevo.',
           })
         }
       })
     return () => {
-      cancelled = true
+      controller.abort()
     }
   }, [summaryKey, apiItems, modality])
 
@@ -222,7 +232,7 @@ export default function CartAndTrackingView({ onBackToMenu }: { onBackToMenu: ()
 
   const handleSubmitOrder = async (e: FormEvent) => {
     e.preventDefault()
-    if (items.length === 0) return
+    if (items.length === 0 || loadingAccount || submitting) return
 
     const cleanName = customerName.trim()
     const cleanPhone = customerPhone.trim()
@@ -254,25 +264,23 @@ export default function CartAndTrackingView({ onBackToMenu }: { onBackToMenu: ()
     try {
       await validateOrderModality(modalityData)
 
-      if (!idempotencyKeyRef.current) {
-        idempotencyKeyRef.current =
-          typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-            ? crypto.randomUUID()
-            : `mitbol-${Date.now()}-${Math.random().toString(36).slice(2)}`
+      const input = { cart: { items: apiItems }, data: modalityData }
+      const payload = JSON.stringify([accountId ?? null, input])
+      if (orderAttempt.current?.payload !== payload) {
+        orderAttempt.current = { payload, key: createOrderIdempotencyKey() }
       }
 
-      const created = await submitOrder(
-        {
-          cart: { items: apiItems },
-          data: modalityData,
-        },
-        idempotencyKeyRef.current
-      )
+      const created = await submitOrder(input, orderAttempt.current.key, accountId)
 
-      idempotencyKeyRef.current = null
+      orderAttempt.current = null
       clearCart()
       setCustomerName('')
       setCustomerPhone('')
+
+      if (accountId !== undefined && !created.tracking) {
+        navigate(`/perfil/pedidos/${encodeURIComponent(created.order_id)}`, { state: { orderSubmitted: true } })
+        return
+      }
 
       if (created.tracking?.token) {
         saveGuestOrder({
@@ -298,7 +306,7 @@ export default function CartAndTrackingView({ onBackToMenu }: { onBackToMenu: ()
     }
   }
 
-const handleCancelOrder = async () => {
+  const handleCancelOrder = async () => {
     if (!trackingData || !activeSavedOrder?.token) return
     const confirmed = window.confirm(
       '¿Seguro que deseas cancelar esta solicitud pendiente? Esta acción no se puede deshacer.'
@@ -324,7 +332,7 @@ const handleCancelOrder = async () => {
     }
   }
 
-  const canCancel = trackingData?.status === 'Solicitud recibida'
+  const canCancel = Boolean(activeOrderToken) && trackingData?.status === 'Solicitud recibida'
 
   return (
     <section className="cart-view" aria-labelledby="cart-view-heading">
@@ -371,7 +379,7 @@ const handleCancelOrder = async () => {
               <h2>Productos seleccionados</h2>
               <ul className="cart-items-list">
                 {items.map((item) => (
-                  <li key={item.lineKey} className="cart-item-row">
+                  <li key={item.lineKey} className="cart-item-row cart-item-editable">
                     <div className="cart-item-info">
                       <strong>{item.productName}</strong>
                       <span className="muted">{item.variantName}</span>
@@ -401,7 +409,8 @@ const handleCancelOrder = async () => {
                       </button>
                       <button
                         type="button"
-                        className="btn-inverted btn-sm"
+                        className="btn-inverted btn-sm cart-remove-button"
+                        aria-label={`Quitar ${item.productName} del carrito`}
                         onClick={() => removeItem(item.lineKey)}
                       >
                         Quitar
@@ -485,6 +494,9 @@ const handleCancelOrder = async () => {
                 ) : summaryError ? (
                   <div className="notice error" role="alert">
                     <p>{summaryError}</p>
+                    <button type="button" className="btn-outlined" onClick={() => setSummaryAttempt(attempt => attempt + 1)}>
+                      Reintentar resumen
+                    </button>
                   </div>
                 ) : summary ? (
                   <div className="summary-totals">
@@ -519,7 +531,7 @@ const handleCancelOrder = async () => {
               <button
                 type="submit"
                 className="btn-primary cart-submit-btn"
-                disabled={submitting || loadingSummary || Boolean(summaryError) || !summary}
+                disabled={loadingAccount || submitting || loadingSummary || Boolean(summaryError) || !summary}
               >
                 {submitting ? 'Enviando solicitud…' : 'Enviar solicitud de pedido'}
               </button>
@@ -528,6 +540,7 @@ const handleCancelOrder = async () => {
         )
       ) : (
         <div className="tracking-layout">
+          {accountId !== undefined && <Link className="btn-outlined" to="/perfil/pedidos">Ver pedidos de mi cuenta</Link>}
           {guestOrders.length === 0 ? (
             <div className="notice">
               <p>Aún no has enviado solicitudes de pedido desde este navegador.</p>
@@ -606,23 +619,7 @@ const handleCancelOrder = async () => {
                       </div>
                     )}
 
-                    <ul className="cart-items-list" style={{ marginTop: '1rem' }}>
-                      {trackingData.items.map((line, idx) => (
-                        <li key={`${line.selection.product_variant_id}-${idx}`} className="cart-item-row">
-                          <div className="cart-item-info">
-                            <strong>
-                              {line.quantity} × {line.selection.product_name} ({line.selection.variant_name})
-                            </strong>
-                            {line.selection.complements.length > 0 && (
-                              <small className="cart-item-complements">
-                                Extras: {line.selection.complements.map((c) => c.name).join(', ')}
-                              </small>
-                            )}
-                          </div>
-                          <strong>{formatPrice(line.subtotal, trackingData.currency)}</strong>
-                        </li>
-                      ))}
-                    </ul>
+                    <OrderItems items={trackingData.items} currency={trackingData.currency} />
 
                     <div className="tracking-actions">
                       {activeSavedOrder && (
