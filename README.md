@@ -1,78 +1,135 @@
-# mitbol · Menú digital
+# MITBOL · Frontend
 
-Menú web para el restaurante **mitbol**. Los comensales pueden escanear un código QR desde su teléfono para consultar platillos, precios y disponibilidad. El personal autorizado puede mantener el catálogo al día desde un panel privado. El proyecto se desarrolló como parte de la materia de Desarrollo de Sistemas Web.
+<img src="./public/mitbol-logo.png" alt="Logotipo de MITBOL" width="88">
 
-## Demo
+MITBOL es el menú digital y sistema de pedidos web de un restaurante. Desde el celular, los comensales pueden abrir la carta con un QR, personalizar platillos, enviar pedidos y consultar sus beneficios de lealtad. El personal usa un panel privado para mantener el catálogo y atender los pedidos.
 
-Abre el [menú local](http://localhost:5173/) después de iniciar el proyecto. Selecciona un platillo para ver su descripción, elegir una presentación y consultar cuánto cuestan los complementos disponibles.
+Este frontend se desarrolló para la materia **Desarrollo de Sistemas Web** y consume la API del [backend de MITBOL](https://github.com/Integracion-Continua-y-Entrega/mitbol-backend).
 
-## Stack tecnológico
+[Funcionalidades](#funcionalidades) · [Inicio rápido](#inicio-rápido) · [Rutas](#rutas) · [Arquitectura](#arquitectura) · [Pruebas y contribuciones](#pruebas-y-contribuciones) · [Despliegue](#despliegue)
 
-- **React 19 y TypeScript** para la interfaz y los tipos del catálogo.
-- **Vite 8** para desarrollo y compilación, **React Router** para las rutas y **CSS** para el diseño adaptable.
-- **npm, ESLint y Node Test Runner** para dependencias, análisis estático y pruebas.
-- **GitHub Actions y Render** para validar cambios y publicar el frontend estático.
+## Funcionalidades
 
-## Instalación local
-
-Necesitas Git, npm y Node.js 22.13 o posterior dentro de la serie 22, o Node.js 24. La versión fijada en `.node-version` para CI es **24.22.1**. El frontend usa la API compartida en Render, por lo que puedes probar el menú sin levantar el backend localmente.
-
-```powershell
-git clone --branch feature/fe2-menu-movil https://github.com/Integracion-Continua-y-Entrega/mitbol-frontend.git
-cd mitbol-frontend
-npm ci
-Copy-Item .env.example .env.local
-npm run dev
-```
-
-En macOS o Linux, usa `cp .env.example .env.local` en lugar de `Copy-Item`. Si ya tienes un archivo `.env.local`, conserva su configuración.
-
-| Ruta | Qué puedes hacer |
+| Módulo | Qué permite hacer |
 | --- | --- |
-| [`/`](http://localhost:5173/) | Consultar el menú público sin cuenta. Abre un producto, elige una presentación y revisa el precio estimado al seleccionar complementos. |
-| [`/admin`](http://localhost:5173/admin) | Iniciar sesión con el correo y la contraseña de una cuenta administrativa u operativa. |
-| [`/admin/dashboard`](http://localhost:5173/admin/dashboard) | Gestionar disponibilidad, descripciones, etiquetas y fotografías según el rol. También permite consultar descuentos y generar el QR del menú según los permisos asignados. |
+| Menú público | Explorar la carta sin iniciar sesión, buscar platillos, filtrar por categoría y consultar precios, presentaciones, complementos y disponibilidad. |
+| Carrito y pedidos | Agregar platillos, revisar el total calculado por la API y enviar una solicitud como invitado o con cuenta. Admite consumo en el restaurante y pedidos para recoger. Los invitados consultan el seguimiento en **Mis solicitudes** desde el carrito. |
+| Cuenta de cliente | Registrarse, iniciar sesión, recuperar la contraseña, editar el nombre y teléfono, y consultar el historial y detalle de sus pedidos. |
+| Lealtad y cupones | Consultar visitas, nivel y próxima meta, generar un QR personal para identificarse en el restaurante y ver vigencias y condiciones en la billetera. En el carrito, los clientes con cuenta pueden elegir un cupón y comprobar si aplica al pedido. |
+| Panel del restaurante | Consultar el catálogo sincronizado, actualizar disponibilidad y, según los permisos, gestionar descripciones, destacados, etiquetas y fotos, consultar descuentos y generar el QR público del menú. |
+| Operación de pedidos | Revisar, aceptar o rechazar solicitudes y actualizar su estado durante la preparación, el servicio o la entrega. El personal registra por separado el pago que ya verificó. |
 
-`.env.example` configura `VITE_API_BASE_URL=https://mitbol-backend.onrender.com`. Si necesitas otra API compatible, modifica `.env.local` y reinicia Vite. Las instalaciones anteriores pueden seguir usando `VITE_API_URL`. Cuando ambas variables están definidas, se usa `VITE_API_BASE_URL`. Las variables `VITE_*` son visibles en el navegador.
+## Inicio rápido
+
+Necesitas **Git**, **npm** y **Node.js 22.13 o posterior dentro de la serie 22**, o **Node.js 24.x**. La versión de CI está fijada en [`.node-version`](./.node-version).
+
+1. Clona la rama e instala las dependencias.
+
+   ```bash
+   git clone --branch feature/fe2-menu-lealtad https://github.com/Integracion-Continua-y-Entrega/mitbol-frontend.git
+   cd mitbol-frontend
+   npm ci
+   ```
+
+2. Crea `.env.local` a partir de [`.env.example`](./.env.example). Si ya tienes el archivo local, conserva su configuración.
+
+   **PowerShell**
+
+   ```powershell
+   Copy-Item .env.example .env.local
+   ```
+
+   **macOS, Linux o Git Bash**
+
+   ```bash
+   cp .env.example .env.local
+   ```
+
+3. Inicia Vite y abre el [menú en localhost](http://localhost:5173/).
+
+   ```bash
+   npm run dev
+   ```
+
+4. Abre un platillo, elige una presentación y agrégalo al carrito. Selecciona **Consumo local** o **Para recoger** para revisar el resumen. La configuración inicial usa la API compartida en Render. Para enviar pedidos de prueba o modificar el catálogo, usa una API de pruebas.
+
+### Variables de entorno
+
+| Variable | Uso | Valor inicial |
+| --- | --- | --- |
+| `VITE_API_BASE_URL` | URL base del backend. Se puede cambiar por la de otra API de MITBOL compatible. | `https://mitbol-backend.onrender.com` |
+| `VITE_API_URL` | Nombre anterior de la URL de la API. Se usa cuando `VITE_API_BASE_URL` está vacía o ausente. | Sin valor |
+| `VITE_DEMO_PROFILE` | Activa el modo local de prueba de la cuenta y la lealtad con `true`. | Desactivado |
+| `VITE_LOCAL_MENU_URL` | Rellena la URL de prueba para generar el QR del menú desde el panel de desarrollo. Usa la dirección **Network** de Vite. | Sin valor |
+
+Reinicia Vite después de editar `.env.local`. Las variables `VITE_*` son visibles en el navegador. Guarda las credenciales privadas en el backend.
 
 ### Probar desde un teléfono
 
-Conecta el teléfono y la computadora a la misma red Wi-Fi y abre en el teléfono la dirección **Network** que imprime Vite, por ejemplo `http://192.168.1.25:5173`. Vite reenvía las consultas del catálogo a Render mediante el proxy `/backend`. Para probar el acceso administrativo durante el desarrollo, usa `http://localhost:5173/admin` desde la computadora. La autenticación desde otro origen depende de la configuración de CORS y cookies del backend.
+Conecta el teléfono y la computadora a la misma red Wi-Fi. En el teléfono, abre la dirección **Network** que imprimió Vite, por ejemplo `http://192.168.1.25:5173/`. Para probar la sesión con la API compartida, usa `http://localhost:5173` en la computadora. El acceso desde otras direcciones depende de la política de origen y cookies de esa API.
 
-## Organización del código
+### Probar perfil y lealtad con datos locales
+
+1. Añade `VITE_DEMO_PROFILE=true` a `.env.local` y reinicia Vite.
+2. Abre [Mi perfil](http://localhost:5173/perfil) e inicia sesión con el usuario ficticio `cliente@mitbol.example.test` y la contraseña inicial `Mitbol-Prueba-2026!`.
+3. Selecciona **Editar perfil** para probar la edición de datos. En **Mi lealtad**, puedes ver el progreso de ejemplo, consultar la billetera y generar el QR personal de prueba.
+
+El modo local también permite registrar una cuenta con correo `.test` y probar la recuperación de contraseña mediante un enlace en pantalla. El catálogo y el carrito siguen consultando la API configurada. Para probar pedidos vinculados a una cuenta, aplicar cupones en el carrito o usar el panel del restaurante, ejecuta el frontend con el modo local desactivado y usa la cuenta correspondiente.
+
+## Rutas
+
+| Ruta | Acceso y contenido |
+| --- | --- |
+| `/` | Menú público con búsqueda, filtros y detalle de platillos. |
+| `/?vista=carrito` | Carrito, resumen del pedido y seguimiento de solicitudes de invitados. |
+| `/perfil` | Inicio de sesión y edición del perfil del cliente. |
+| `/registro` | Creación de una cuenta de cliente. |
+| `/recuperar-contrasena` | Solicitud de recuperación y formulario de restablecimiento al abrir el enlace. |
+| `/perfil/pedidos` y `/perfil/pedidos/:orderId` | Historial y detalle con sesión de cliente. |
+| `/perfil/lealtad` | Progreso, identificación QR y billetera con sesión de cliente. |
+| `/admin` | Inicio de sesión del personal. |
+| `/admin/dashboard` | Panel operativo y de catálogo. Requiere una sesión con el permiso `catalog:read`. |
+
+## Arquitectura
+
+La interfaz usa **React 19**, **TypeScript**, **React Router** y **CSS**. **Vite 8** sirve el frontend en desarrollo y genera la aplicación estática para producción.
+
+En desarrollo, Vite reenvía las solicitudes de `/backend` a la API configurada. En producción, el navegador consulta directamente la URL del backend. Las operaciones con cuenta usan cookies de sesión y tokens CSRF para las escrituras autenticadas.
 
 | Ubicación | Responsabilidad |
 | --- | --- |
-| [`src/App.tsx`](src/App.tsx) | Rutas públicas y administrativas. |
-| [`src/pages/public/`](src/pages/public/) y [`src/components/`](src/components/) | Catálogo móvil, tarjetas de producto y detalle de presentaciones y complementos. |
-| [`src/pages/admin/`](src/pages/admin/), [`src/context/`](src/context/) y [`src/routes/`](src/routes/) | Panel, estado de sesión y protección de rutas administrativas. |
-| [`src/services/`](src/services/) | Clientes HTTP, lectura y actualización del catálogo y operaciones administrativas. |
-| [`src/utils/qr.ts`](src/utils/qr.ts) | Generación y descarga del QR del menú. |
-| [`tests/api.test.ts`](tests/api.test.ts) | Pruebas del cliente HTTP, los datos del catálogo y la validación de variantes, complementos y precios. |
-
-El catálogo consulta `GET /api/menu` y `GET /api/menu/{product_id}` sin sesión. El panel usa cookies de sesión y protección CSRF en las escrituras. El menú permite reintentar una consulta si el servicio tarda en responder.
+| [`src/App.tsx`](./src/App.tsx) y [`src/routes/`](./src/routes/) | Rutas públicas, de cliente y del personal, con protección del panel. |
+| [`src/pages/public/`](./src/pages/public/) | Carta, perfil, historial de pedidos y lealtad. |
+| [`src/pages/admin/`](./src/pages/admin/) | Inicio de sesión del personal y panel administrativo. |
+| [`src/components/`](./src/components/) | Tarjetas de productos, carrito, selector de cupones y operación de pedidos. |
+| [`src/context/`](./src/context/) | Estado de la sesión y del carrito. |
+| [`src/services/`](./src/services/) | Comunicación con la API para catálogo, cuentas, pedidos y lealtad. |
+| [`src/utils/qr.ts`](./src/utils/qr.ts) | Generación de códigos QR para el menú y la identificación del cliente. |
+| [`dev/demoProfile.ts`](./dev/demoProfile.ts) | Datos y operaciones de prueba para el perfil y la lealtad en desarrollo. |
 
 ## Pruebas y contribuciones
 
-Crea una rama para tu cambio y abre un pull request hacia `develop`. Describe qué cambió y cómo lo verificaste. Si el cambio se ve en el navegador, revisa también un ancho móvil y la navegación con teclado.
+| Comando | Qué verifica o ejecuta |
+| --- | --- |
+| `npm test` | Ejecuta las [pruebas automatizadas](./tests/api.test.ts) del cliente HTTP y la lógica del catálogo, las variantes, los complementos y los precios. Funcionan con datos de prueba y sin credenciales. |
+| `npm run lint` | Analiza el código con ESLint. |
+| `npm run typecheck` | Comprueba los tipos con TypeScript. |
+| `npm run build` | Comprueba los tipos y compila la aplicación a `dist/`. |
+| `npm run preview` | Sirve localmente la compilación que generaste con `npm run build`. |
 
-```powershell
-npm test
-npm run lint
-npm run build
-```
+El workflow de [GitHub Actions](./.github/workflows/ci.yml) ejecuta `npm test` y `npm run build` en los pull requests hacia `develop` y en los pushes a esa rama.
 
-`npm run build` comprueba TypeScript y genera `dist/`. Para ejecutar solo la comprobación de tipos, usa `npm run typecheck`. El workflow [CI frontend](.github/workflows/ci.yml) ejecuta las pruebas y la compilación en los pull requests y pushes a `develop`. Las pruebas usan datos locales y se ejecutan sin credenciales.
+Para contribuir, crea una rama de trabajo, ejecuta las pruebas, el análisis estático y la compilación, y abre un pull request hacia `develop`. Describe el cambio y cómo lo verificaste. Si modificaste una pantalla, pruébala en un ancho móvil y con navegación por teclado.
 
 ## Despliegue
 
-El [Blueprint de Render](render.yaml) define un sitio estático conectado a `develop`. Render ejecuta `npm ci && npm run build`, publica `dist/` después de que pasen los checks de CI y reescribe las rutas a `/index.html` para que funcionen al recargar. Este flujo requiere conectar el servicio a GitHub.
+El [Blueprint de Render](./render.yaml) define un sitio estático conectado a `develop`. Instala con `npm ci`, compila con `npm run build` y publica `dist/` cuando pasan los checks de GitHub. La reescritura a `/index.html` permite abrir directamente o recargar rutas como `/perfil/lealtad` y `/admin`.
 
-Configura `VITE_API_BASE_URL` antes de compilar y registra el origen HTTPS del frontend en CORS del backend. En producción, el navegador consulta directamente esa API. Una vez publicado, comprueba el catálogo, la recarga de `/admin` y el inicio de sesión con una cuenta autorizada. Para publicar el QR del restaurante, configura la URL pública del menú en el backend.
+Configura `VITE_API_BASE_URL` antes de compilar y registra el origen HTTPS del frontend en CORS del backend para permitir las solicitudes con cookies. El QR público del menú usa la dirección que el backend entrega en `GET /api/menu/config`.
 
 ## Equipo y licencia
 
 - Carlos de Jesús Miranda Becerra
 - Rene Emiliano Sanchez Saucedo
 
-El repositorio aún no incluye un archivo de licencia. Consulta al equipo las condiciones de reutilización.
+El repositorio aún no incluye un archivo de licencia. Para dudas sobre el proyecto o sus condiciones de reutilización, consulta al equipo.

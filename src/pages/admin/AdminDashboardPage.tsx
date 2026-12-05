@@ -38,11 +38,15 @@ import { downloadQrAsPng, generateQrMatrix } from '../../utils/qr'
 import '../public/connection.css'
 import './admin.css'
 import AdminOrdersPanel from '../../components/AdminOrdersPanel'
+import AdminLoyaltyVisitsPanel from '../../components/AdminLoyaltyVisitsPanel'
+import AdminLoyaltyGoalsPanel from '../../components/AdminLoyaltyGoalsPanel'
 
-type AdminTab = 'orders' | 'catalog' | 'availability' | 'enrich' | 'discounts' | 'qr' | 'security'
+type AdminTab = 'orders' | 'visits' | 'loyalty' | 'catalog' | 'availability' | 'enrich' | 'discounts' | 'qr' | 'security'
 
 const ADMIN_TABS: { id: AdminTab; label: string; adminOnly?: boolean }[] = [
   { id: 'orders', label: 'Pedidos' },
+  { id: 'visits', label: 'Registrar visita' },
+  { id: 'loyalty', label: 'Metas y recompensas', adminOnly: true },
   { id: 'availability', label: 'Disponibilidad' },
   { id: 'catalog', label: 'Catálogo sincronizado' },
   { id: 'enrich', label: 'Enriquecer productos', adminOnly: true },
@@ -54,7 +58,6 @@ const ADMIN_TABS: { id: AdminTab; label: string; adminOnly?: boolean }[] = [
 const ALLOWED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024 // 5 MB
 
-// HU-008: Consulta administrativa del catálogo sincronizado
 function SyncedProductInspector({ id, currency }: { id: number; currency: string }) {
   const { result: detailResult } = useApi(`/api/menu/${encodeURIComponent(id)}`, parseProduct)
 
@@ -221,7 +224,6 @@ function CatalogSyncedSection({
   )
 }
 
-// HU-007: Gestionar disponibilidad de productos
 function AvailabilitySection({
   products,
   currency,
@@ -353,7 +355,6 @@ function AvailabilitySection({
   )
 }
 
-// HU-005: Enriquecer información de productos (Descripciones, Destacados, Fotografías y Etiquetas)
 function EnrichProductsSection({
   products,
   onCatalogChanged,
@@ -1392,6 +1393,8 @@ export default function AdminDashboardPage() {
           {activeData && (
             <>
               {activeTab === 'orders' && <AdminOrdersPanel currency={currency} />}
+              {activeTab === 'visits' && <AdminLoyaltyVisitsPanel />}
+              {activeTab === 'loyalty' && <AdminLoyaltyGoalsPanel menu={cachedMenu} />}
               {activeTab === 'availability' && (
                 <AvailabilitySection products={products} currency={currency} onUpdated={retry} />
               )}

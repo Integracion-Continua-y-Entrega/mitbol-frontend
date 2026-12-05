@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import CartAndTrackingView from '../../components/CartAndTrackingView'
 import ProductCard from '../../components/ProductCard'
 import ProductImage from '../../components/ProductImage'
@@ -20,25 +20,9 @@ import {
 import type { MenuProduct, MenuResponse, ProductResponse } from '../../services/menu'
 import { useApi } from '../../services/useApi'
 import { useMenuSync } from '../../services/useMenuSync'
-import './connection.css'
+import { MenuIcon as Icon, PublicMenuHeader, PublicMenuNav } from './PublicMenuNavigation'
 
-type PublicView = 'menu' | 'cart' | 'loyalty'
-
-function Icon({ name }: { name: PublicView | 'back' | 'leaf' | 'profile' }) {
-  const paths = {
-    menu: 'M5 3v7m3-7v7m3-7v7M5 7h6m-3 3v11M19 3c-3 3-4 7-4 10h4m0-10v18',
-    cart: 'M3 4h2l2.4 10.5a1 1 0 0 0 1 .8h9.8a1 1 0 0 0 1-.8L21 7H6M9 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2Zm9 0a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z',
-    loyalty: 'M12 20.5 4.5 13a4.8 4.8 0 0 1 6.8-6.8l.7.7.7-.7a4.8 4.8 0 0 1 6.8 6.8L12 20.5Z',
-    back: 'm14 5-7 7 7 7M7 12h14',
-    profile: 'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2',
-    leaf: 'M12 21c-8-2-10-8-9-13 5 0 8 2 9 6m0 7c8-2 10-8 9-13-5 0-8 2-9 6m0 7V3m0 0c-3 3-4 7 0 11 4-4 3-8 0-11Z',
-  }
-  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]} /></svg>
-}
-
-function MitbolLogo() {
-  return <span className="brand-logo"><img src="/mitbol-logo.png" alt="" width="48" height="48" /><span className="brand-text"><span className="brand-title">mitbol</span><span className="brand-subtitle">COCINA SALUDABLE</span></span></span>
-}
+type PublicView = 'menu' | 'cart'
 
 function Loading() {
   return <div className="notice loading-notice" role="status"><span className="loading-dot" aria-hidden="true" /><p>Consultando el menú… El primer inicio de Render puede tardar hasta 90 segundos.</p></div>
@@ -254,7 +238,8 @@ function ProductDetail({ id, close }: { id: number; close: () => void }) {
 }
 
 export default function ConnectionPage() {
-  const { totalCount } = useCart()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const view: PublicView = searchParams.get('vista') === 'carrito' ? 'cart' : 'menu'
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(null)
   const [uncategorizedOnly, setUncategorizedOnly] = useState(false)
@@ -286,7 +271,6 @@ export default function ConnectionPage() {
   useMenuSync(refreshAll, result.status !== 'loading')
 
   const [selectedId, setSelectedId] = useState<number | null>(null)
-  const [view, setView] = useState<PublicView>('menu')
   const selectedButtonRef = useRef<HTMLButtonElement | null>(null)
 
   const hasActiveFilters = Boolean(
@@ -316,58 +300,27 @@ export default function ConnectionPage() {
   }
   const changeView = (next: PublicView) => {
     if (next === 'menu' && (view !== 'menu' || selectedId !== null) && result.status !== 'loading') retry()
-    setView(next)
+    if (next !== view) {
+      const params = new URLSearchParams(searchParams)
+      if (next === 'cart') params.set('vista', 'carrito')
+      else params.delete('vista')
+      setSearchParams(params, { replace: true })
+    }
     setSelectedId(null)
     requestAnimationFrame(() => {
-      const targetId = next === 'menu' ? 'catalog-heading' : next === 'cart' ? 'cart-view-heading' : 'loyalty-heading'
+      const targetId = next === 'menu' ? 'catalog-heading' : 'cart-view-heading'
       document.getElementById(targetId)?.focus({ preventScroll: true })
       window.scrollTo({ top: 0, behavior: 'instant' })
     })
   }
 
-  const navLabels: Record<PublicView, string> = {
-    menu: 'Menú',
-    cart: totalCount > 0 ? `Carrito (${totalCount})` : 'Carrito',
-    loyalty: 'Mi lealtad',
-  }
-
-  const navigation = (
-    <>
-      {(['menu', 'cart', 'loyalty'] as const).map(item => (
-        <button
-          key={item}
-          type="button"
-          className={`nav-item ${view === item ? 'active' : ''}`}
-          aria-current={view === item ? 'page' : undefined}
-          onClick={() => changeView(item)}
-        >
-          <Icon name={item} />
-          <span>{navLabels[item]}</span>
-        </button>
-      ))}
-    </>
-  )
-
   const skipTarget =
-    view === 'loyalty'
-      ? '#loyalty-heading'
-      : view === 'cart'
-        ? '#cart-view-heading'
-        : selectedId !== null
-          ? '#detail-heading'
-          : '#catalog-heading'
+    view === 'cart' ? '#cart-view-heading' : selectedId !== null ? '#detail-heading' : '#catalog-heading'
 
   return (
-    <div className={view === 'loyalty' ? 'connection-page loyalty-open' : 'connection-page'}>
+    <div className="connection-page">
       <a className="skip-link" href={skipTarget}>Ir al contenido</a>
-      <header className="site-header">
-        <div className="header-inner">
-          {selectedId !== null && <button className="back-button" aria-label="Cerrar detalle y volver al menú" onClick={closeDetail}><Icon name="back" /></button>}
-          <a className="brand" href="/" aria-label="mitbol · Cocina Saludable"><MitbolLogo /></a>
-          <nav className="desktop-nav" aria-label="Navegación principal">{navigation}</nav>
-          <Link className="profile-link" to="/perfil" aria-label="Mi perfil"><Icon name="profile" /></Link>
-        </div>
-      </header>
+      <PublicMenuHeader active={view} onTabChange={changeView} onBack={selectedId !== null ? closeDetail : undefined} />
       <main className={selectedId !== null ? 'main-content showing-detail' : 'main-content'}>
         <div hidden={view !== 'menu' || selectedId !== null}>
           <section className="catalog" aria-labelledby="catalog-heading" aria-live="polite">
@@ -392,14 +345,16 @@ export default function ConnectionPage() {
 
                 <div className="menu-filters-bar" role="search" aria-label="Filtrar platillos del menú">
                   <div className="menu-search-row">
-                    <input
-                      type="search"
-                      value={searchQuery}
-                      onChange={e => setSearchQuery(e.target.value)}
-                      placeholder="Buscar platillo por nombre…"
-                      aria-label="Buscar platillo por nombre"
-                      className="menu-search-input"
-                    />
+                    <label className="menu-search-field">
+                      Filtrar por nombre
+                      <input
+                        type="search"
+                        value={searchQuery}
+                        onChange={e => setSearchQuery(e.target.value)}
+                        placeholder="Buscar platillo"
+                        className="menu-search-input"
+                      />
+                    </label>
                     {hasActiveFilters && (
                       <button type="button" className="btn-outlined btn-sm" onClick={clearFilters}>
                         Limpiar filtros
@@ -488,10 +443,9 @@ export default function ConnectionPage() {
         </div>
         {view === 'menu' && selectedId !== null && <ProductDetail key={selectedId} id={selectedId} close={closeDetail} />}
         {view === 'cart' && <CartAndTrackingView onBackToMenu={() => changeView('menu')} />}
-        {view === 'loyalty' && <section className="loyalty-view" aria-label="Mi lealtad"><h1 id="loyalty-heading" tabIndex={-1}>Próximamente…</h1></section>}
       </main>
       {view === 'menu' && <footer className="site-footer"><strong>mitbol · Cocina Saludable</strong><span>Menú digital · Consulta a nuestro personal para ordenar.</span></footer>}
-      <nav className="mobile-nav" aria-label="Navegación móvil">{navigation}</nav>
+      <PublicMenuNav active={view} onTabChange={changeView} mobile />
     </div>
   )
 }

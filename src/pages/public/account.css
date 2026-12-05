@@ -36,6 +36,12 @@
 .account-password-guidance { margin: -10px 0 0; }
 
 .account-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.customer-profile { padding-bottom: 16px; border-bottom: 1px solid var(--mitbol-border); }
+.customer-profile-data { display: grid; gap: 8px; margin-block: 0 12px; overflow-wrap: anywhere; }
+.customer-profile-data dt { color: var(--mitbol-neutral-muted); font-size: .85rem; }
+.customer-profile-data dd { margin: 0; font-weight: 600; }
+.customer-profile-actions { margin-top: 0; }
+.customer-profile-actions > button { flex: 1 1 125px; }
 .customer-orders-list { display: grid; gap: 10px; padding: 0; list-style: none; }
 .customer-orders-list a {
   display: grid;

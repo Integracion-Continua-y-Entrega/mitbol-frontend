@@ -851,3 +851,137 @@
   gap: 0.35rem;
   font-size: 0.9rem;
 }
+
+/* Fidelización: registro de visitas (HU-043) y metas (HU-046) */
+.admin-loyalty-section {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.loyalty-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 1.1rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.loyalty-valid-box {
+  border-color: #93c5fd;
+  background: #eff6ff;
+}
+
+.loyalty-success-box {
+  border-color: #86efac;
+  background: #f0fdf4;
+}
+
+.loyalty-rewards-granted {
+  background: #ffffff;
+  border: 1px solid #bbf7d0;
+  border-radius: 10px;
+  padding: 0.75rem 1rem;
+}
+
+.loyalty-rewards-granted h4 {
+  margin: 0 0 0.4rem;
+}
+
+.loyalty-rewards-granted ul {
+  margin: 0;
+  padding-left: 1.2rem;
+}
+
+.loyalty-camera-box {
+  background: #0f172a;
+  color: #f8fafc;
+  border-radius: 14px;
+  padding: 0.85rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.loyalty-camera-video {
+  width: 100%;
+  max-width: 380px;
+  border-radius: 10px;
+}
+
+.loyalty-goals-grid {
+  display: grid;
+  grid-template-columns: minmax(280px, 1fr) minmax(340px, 1.15fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  .loyalty-goals-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.loyalty-goals-list-col {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.loyalty-goals-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.loyalty-fieldset {
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 0.85rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.loyalty-fieldset legend {
+  font-weight: 700;
+  padding: 0 0.35rem;
+}
+
+.loyalty-checkbox-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  padding-top: 0.35rem;
+}
+
+.loyalty-checkbox-inline {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-weight: 600;
+}
+
+.loyalty-products-list {
+  max-height: 180px;
+  overflow-y: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 0.5rem 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.loyalty-product-option {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.9rem;
+}

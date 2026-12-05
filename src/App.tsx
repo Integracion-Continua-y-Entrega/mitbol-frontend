@@ -4,6 +4,7 @@ import { CartProvider } from './context/CartProvider'
 import ConnectionPage from './pages/public/ConnectionPage'
 import CustomerAccountPage, { CustomerRegistrationPage } from './pages/public/CustomerAccountPage'
 import CustomerOrdersPage from './pages/public/CustomerOrdersPage'
+import CustomerLoyaltyPage from './pages/public/CustomerLoyaltyPage'
 import AdminLoginPage from './pages/admin/AdminLoginPage'
 import AdminDashboardPage from './pages/admin/AdminDashboardPage'
 import ProtectedRoute from './routes/ProtectedRoute'
@@ -21,6 +22,7 @@ function App() {
           <Route path="/perfil" element={<CustomerAccountPage />} />
           <Route path="/registro" element={<CustomerRegistrationPage />} />
           <Route path="/perfil/pedidos" element={<CustomerOrdersPage />} />
+          <Route path="/perfil/lealtad" element={<CustomerLoyaltyPage />} />
           <Route path="/perfil/pedidos/:orderId" element={<CustomerOrdersPage />} />
           <Route path="/recuperar-contrasena" element={<CustomerAccountPage recovery />} />
           <Route path="/admin" element={<AdminLoginPage />} />

@@ -68,6 +68,13 @@ export interface OrderSummaryItem {
   subtotal: string
 }
 
+export interface CouponApplication {
+  selected_coupon_id: number | null
+  eligible: boolean
+  reason: string | null
+  benefit_amount: string | null
+}
+
 export interface OrderSummaryResponse {
   currency: string
   items: OrderSummaryItem[]
@@ -76,7 +83,7 @@ export interface OrderSummaryResponse {
   total: string
   applied_discounts: unknown[]
   pending_discounts: unknown[]
-  coupon: unknown | null
+  coupon: CouponApplication | null
   discounts_status: 'not_integrated' | 'not_applicable' | 'applied' | 'rules_pending'
 }
 
@@ -195,10 +202,11 @@ export async function validateCart(input: CartValidationInput): Promise<CartVali
   })
 }
 
-export async function fetchCartSummary(input: CartSummaryInput): Promise<OrderSummaryResponse> {
+export async function fetchCartSummary(input: CartSummaryInput, signal?: AbortSignal): Promise<OrderSummaryResponse> {
   return cartFetch<OrderSummaryResponse>('/api/cart/summary', {
     method: 'POST',
     body: JSON.stringify(input),
+    signal,
   })
 }
 
