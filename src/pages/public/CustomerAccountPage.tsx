@@ -77,7 +77,7 @@ function AccountAccess() {
     try {
       await login(String(data.get('email')).trim(), String(data.get('password')))
       const returnTo = state?.returnTo
-      if (typeof returnTo === 'string' && /^\/perfil\/pedidos(?:\/[a-z0-9-]+)?(?:\?[^#]*)?$/i.test(returnTo)) {
+      if (typeof returnTo === 'string' && (returnTo === '/perfil/lealtad' || /^\/perfil\/pedidos(?:\/[a-z0-9-]+)?(?:\?[^#]*)?$/i.test(returnTo))) {
         navigate(returnTo, { replace: true })
       } else if (showPasswordReset || registeredEmail) {
         navigate('/perfil', { replace: true })
@@ -110,6 +110,7 @@ function AccountAccess() {
           <p className="muted">{user.email}</p>
           <div className="account-actions">
             <Link className="btn-primary" to="/perfil/pedidos">Mis pedidos</Link>
+            <Link className="btn-outlined" to="/perfil/lealtad">Mi lealtad</Link>
             <button className="btn-outlined" type="button" onClick={signOut} disabled={busy}>
               {busy ? 'Cerrando sesión…' : 'Cerrar sesión'}
             </button>

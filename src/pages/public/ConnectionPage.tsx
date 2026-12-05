@@ -22,9 +22,9 @@ import { useApi } from '../../services/useApi'
 import { useMenuSync } from '../../services/useMenuSync'
 import './connection.css'
 
-type PublicView = 'menu' | 'cart' | 'loyalty'
+type PublicView = 'menu' | 'cart'
 
-function Icon({ name }: { name: PublicView | 'back' | 'leaf' | 'profile' }) {
+function Icon({ name }: { name: PublicView | 'loyalty' | 'back' | 'leaf' | 'profile' }) {
   const paths = {
     menu: 'M5 3v7m3-7v7m3-7v7M5 7h6m-3 3v11M19 3c-3 3-4 7-4 10h4m0-10v18',
     cart: 'M3 4h2l2.4 10.5a1 1 0 0 0 1 .8h9.8a1 1 0 0 0 1-.8L21 7H6M9 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2Zm9 0a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z',
@@ -319,7 +319,7 @@ export default function ConnectionPage() {
     setView(next)
     setSelectedId(null)
     requestAnimationFrame(() => {
-      const targetId = next === 'menu' ? 'catalog-heading' : next === 'cart' ? 'cart-view-heading' : 'loyalty-heading'
+      const targetId = next === 'menu' ? 'catalog-heading' : 'cart-view-heading'
       document.getElementById(targetId)?.focus({ preventScroll: true })
       window.scrollTo({ top: 0, behavior: 'instant' })
     })
@@ -328,12 +328,11 @@ export default function ConnectionPage() {
   const navLabels: Record<PublicView, string> = {
     menu: 'Menú',
     cart: totalCount > 0 ? `Carrito (${totalCount})` : 'Carrito',
-    loyalty: 'Mi lealtad',
   }
 
   const navigation = (
     <>
-      {(['menu', 'cart', 'loyalty'] as const).map(item => (
+      {(['menu', 'cart'] as const).map(item => (
         <button
           key={item}
           type="button"
@@ -345,20 +344,15 @@ export default function ConnectionPage() {
           <span>{navLabels[item]}</span>
         </button>
       ))}
+      <Link className="nav-item" to="/perfil/lealtad"><Icon name="loyalty" /><span>Mi lealtad</span></Link>
     </>
   )
 
   const skipTarget =
-    view === 'loyalty'
-      ? '#loyalty-heading'
-      : view === 'cart'
-        ? '#cart-view-heading'
-        : selectedId !== null
-          ? '#detail-heading'
-          : '#catalog-heading'
+    view === 'cart' ? '#cart-view-heading' : selectedId !== null ? '#detail-heading' : '#catalog-heading'
 
   return (
-    <div className={view === 'loyalty' ? 'connection-page loyalty-open' : 'connection-page'}>
+    <div className="connection-page">
       <a className="skip-link" href={skipTarget}>Ir al contenido</a>
       <header className="site-header">
         <div className="header-inner">
@@ -490,7 +484,6 @@ export default function ConnectionPage() {
         </div>
         {view === 'menu' && selectedId !== null && <ProductDetail key={selectedId} id={selectedId} close={closeDetail} />}
         {view === 'cart' && <CartAndTrackingView onBackToMenu={() => changeView('menu')} />}
-        {view === 'loyalty' && <section className="loyalty-view" aria-label="Mi lealtad"><h1 id="loyalty-heading" tabIndex={-1}>Próximamente…</h1></section>}
       </main>
       {view === 'menu' && <footer className="site-footer"><strong>mitbol · Cocina Saludable</strong><span>Menú digital · Consulta a nuestro personal para ordenar.</span></footer>}
       <nav className="mobile-nav" aria-label="Navegación móvil">{navigation}</nav>
