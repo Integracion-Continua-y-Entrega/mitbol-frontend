@@ -19,6 +19,9 @@ import type {
 } from '../services/cartApi'
 import { formatPrice } from '../services/menu'
 import { demoProfileEnabled } from '../services/demoProfile'
+import { couponErrorMessage, quotePersonalCoupon } from '../services/couponApi'
+import type { PersonalCoupon } from '../services/couponApi'
+import CartCouponPicker from './CartCouponPicker'
 import OrderItems from './OrderItems'
 
 type SubTab = 'cart' | 'tracking'
@@ -112,10 +115,14 @@ export default function CartAndTrackingView({ onBackToMenu }: { onBackToMenu: ()
 
   // Resumen calculado en backend (HU-019)
   const apiItems = useMemo(() => toApiItems(), [toApiItems])
+  const [couponSelection, setCouponSelection] = useState<{ accountId: number; coupon: PersonalCoupon } | null>(null)
+  if (couponSelection && couponSelection.accountId !== accountId) setCouponSelection(null)
+  const selectedCoupon = couponSelection?.accountId === accountId ? couponSelection?.coupon : undefined
+  const couponId = selectedCoupon?.customer_coupon_id
   const [summaryAttempt, setSummaryAttempt] = useState(0)
   const summaryKey = useMemo(
-    () => (apiItems.length === 0 ? '' : JSON.stringify([apiItems, modality, summaryAttempt])),
-    [apiItems, modality, summaryAttempt]
+    () => (apiItems.length === 0 ? '' : JSON.stringify([apiItems, modality, accountId, couponId, summaryAttempt])),
+    [apiItems, modality, accountId, couponId, summaryAttempt]
   )
   const [summaryState, setSummaryState] = useState<SummaryState>({
     key: '',
@@ -142,7 +149,10 @@ export default function CartAndTrackingView({ onBackToMenu }: { onBackToMenu: ()
   useEffect(() => {
     if (!summaryKey) return
     const controller = new AbortController()
-    fetchCartSummary({ items: apiItems, modality }, controller.signal)
+    const quote = couponId === undefined
+      ? fetchCartSummary({ items: apiItems, modality }, controller.signal)
+      : quotePersonalCoupon(couponId, apiItems, modality, controller.signal)
+    quote
       .then((res) => {
         if (!controller.signal.aborted) {
           setSummaryState({ key: summaryKey, data: res, error: null })
@@ -162,11 +172,18 @@ export default function CartAndTrackingView({ onBackToMenu }: { onBackToMenu: ()
     return () => {
       controller.abort()
     }
-  }, [summaryKey, apiItems, modality])
+  }, [summaryKey, apiItems, modality, couponId])
 
   const loadingSummary = Boolean(summaryKey) && summaryState.key !== summaryKey
   const summary = summaryKey && summaryState.key === summaryKey ? summaryState.data : null
   const summaryError = summaryKey && summaryState.key === summaryKey ? summaryState.error : null
+  const appliedCoupon = summary?.coupon?.eligible && summary.coupon.selected_coupon_id === couponId ? summary.coupon : null
+  const invalidCoupon = couponId !== undefined && Boolean(summary) && !appliedCoupon
+
+  function chooseCoupon(coupon: PersonalCoupon | null) {
+    setCouponSelection(coupon && accountId !== undefined ? { accountId, coupon } : null)
+    setSubmitError(null)
+  }
 
   const activeSavedOrder = guestOrders.find((o) => o.orderId === activeOrderId) ?? null
   const activeOrderToken = activeSavedOrder?.token ?? null
@@ -232,7 +249,7 @@ export default function CartAndTrackingView({ onBackToMenu }: { onBackToMenu: ()
 
   const handleSubmitOrder = async (e: FormEvent) => {
     e.preventDefault()
-    if (items.length === 0 || loadingAccount || submitting) return
+    if (items.length === 0 || loadingAccount || submitting || !summary || invalidCoupon) return
 
     const cleanName = customerName.trim()
     const cleanPhone = customerPhone.trim()
@@ -264,7 +281,7 @@ export default function CartAndTrackingView({ onBackToMenu }: { onBackToMenu: ()
     try {
       await validateOrderModality(modalityData)
 
-      const input = { cart: { items: apiItems }, data: modalityData }
+      const input = { cart: { items: apiItems }, data: modalityData, ...(appliedCoupon && { customer_coupon_id: couponId }) }
       const payload = JSON.stringify([accountId ?? null, input])
       if (orderAttempt.current?.payload !== payload) {
         orderAttempt.current = { payload, key: createOrderIdempotencyKey() }
@@ -273,6 +290,7 @@ export default function CartAndTrackingView({ onBackToMenu }: { onBackToMenu: ()
       const created = await submitOrder(input, orderAttempt.current.key, accountId)
 
       orderAttempt.current = null
+      setCouponSelection(null)
       clearCart()
       setCustomerName('')
       setCustomerPhone('')
@@ -301,6 +319,7 @@ export default function CartAndTrackingView({ onBackToMenu }: { onBackToMenu: ()
       setSubTab('tracking')
     } catch (err) {
       setSubmitError(formatSubmitErrorMessage(err))
+      if (couponId !== undefined) setSummaryAttempt(attempt => attempt + 1)
     } finally {
       setSubmitting(false)
     }
@@ -394,6 +413,7 @@ export default function CartAndTrackingView({ onBackToMenu }: { onBackToMenu: ()
                         type="button"
                         className="btn-outlined btn-sm"
                         aria-label={`Disminuir cantidad de ${item.productName}`}
+                        disabled={submitting}
                         onClick={() => updateQuantity(item.lineKey, item.quantity - 1)}
                       >
                         −
@@ -403,6 +423,7 @@ export default function CartAndTrackingView({ onBackToMenu }: { onBackToMenu: ()
                         type="button"
                         className="btn-outlined btn-sm"
                         aria-label={`Aumentar cantidad de ${item.productName}`}
+                        disabled={submitting}
                         onClick={() => updateQuantity(item.lineKey, item.quantity + 1)}
                       >
                         +
@@ -411,6 +432,7 @@ export default function CartAndTrackingView({ onBackToMenu }: { onBackToMenu: ()
                         type="button"
                         className="btn-inverted btn-sm cart-remove-button"
                         aria-label={`Quitar ${item.productName} del carrito`}
+                        disabled={submitting}
                         onClick={() => removeItem(item.lineKey)}
                       >
                         Quitar
@@ -428,6 +450,7 @@ export default function CartAndTrackingView({ onBackToMenu }: { onBackToMenu: ()
                   type="button"
                   className={`variant-option ${modality === 'dine_in' ? 'selected' : ''}`}
                   aria-pressed={modality === 'dine_in'}
+                  disabled={submitting}
                   onClick={() => {
                     setModality('dine_in')
                     setPhoneError(null)
@@ -441,6 +464,7 @@ export default function CartAndTrackingView({ onBackToMenu }: { onBackToMenu: ()
                   type="button"
                   className={`variant-option ${modality === 'pickup' ? 'selected' : ''}`}
                   aria-pressed={modality === 'pickup'}
+                  disabled={submitting}
                   onClick={() => {
                     setModality('pickup')
                     setSubmitError(null)
@@ -487,10 +511,22 @@ export default function CartAndTrackingView({ onBackToMenu }: { onBackToMenu: ()
                 )}
               </div>
 
-              <div className="cart-summary-box">
+              {accountId !== undefined ? (
+                <CartCouponPicker key={accountId} selected={selectedCoupon ?? null} choose={chooseCoupon} disabled={submitting}
+                  catalog={{ currency: summary?.currency ?? 'MXN', names: new Map(items.map(item => [item.productId, item.productName])) }} />
+              ) : !loadingAccount && !user ? (
+                <div className="cart-coupons">
+                  <p className="muted">Inicia sesión para consultar tus cupones personales.</p>
+                  <Link className="btn-outlined" to="/perfil" state={{ returnTo: '/?vista=carrito' }}>Iniciar sesión</Link>
+                </div>
+              ) : demoProfileEnabled && user ? (
+                <p className="muted">Para aplicar cupones en el carrito, usa una cuenta del restaurante.</p>
+              ) : null}
+
+              <div className="cart-summary-box" aria-busy={loadingSummary}>
                 <h3>Resumen calculado</h3>
                 {loadingSummary ? (
-                  <p className="muted">Validando precios y disponibilidad…</p>
+                  <p className="muted" role="status">{selectedCoupon ? 'Verificando el cupón y actualizando el total…' : 'Validando precios y disponibilidad…'}</p>
                 ) : summaryError ? (
                   <div className="notice error" role="alert">
                     <p>{summaryError}</p>
@@ -500,14 +536,21 @@ export default function CartAndTrackingView({ onBackToMenu }: { onBackToMenu: ()
                   </div>
                 ) : summary ? (
                   <div className="summary-totals">
+                    {invalidCoupon && <p className="field-error-text" role="alert">{couponErrorMessage(summary.coupon?.reason)}</p>}
                     <div className="summary-line">
                       <span>Subtotal</span>
                       <strong>{formatPrice(summary.subtotal, summary.currency)}</strong>
                     </div>
                     {Number(summary.discount_total) > 0 && (
                       <div className="summary-line">
-                        <span>Descuentos</span>
+                        <span>Descuentos{appliedCoupon ? ' totales' : ''}</span>
                         <strong>− {formatPrice(summary.discount_total, summary.currency)}</strong>
+                      </div>
+                    )}
+                    {appliedCoupon?.benefit_amount && (
+                      <div className="summary-line cart-coupon-benefit">
+                        <span>Incluye el cupón {selectedCoupon?.name}</span>
+                        <strong>− {formatPrice(appliedCoupon.benefit_amount, summary.currency)}</strong>
                       </div>
                     )}
                     <div className="summary-line total-line">
@@ -531,7 +574,7 @@ export default function CartAndTrackingView({ onBackToMenu }: { onBackToMenu: ()
               <button
                 type="submit"
                 className="btn-primary cart-submit-btn"
-                disabled={loadingAccount || submitting || loadingSummary || Boolean(summaryError) || !summary}
+                disabled={loadingAccount || submitting || loadingSummary || Boolean(summaryError) || !summary || invalidCoupon}
               >
                 {submitting ? 'Enviando solicitud…' : 'Enviar solicitud de pedido'}
               </button>

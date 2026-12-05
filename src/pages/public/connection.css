@@ -279,6 +279,25 @@ h3 { font-size: 1.05rem; }
   gap: 1rem;
 }
 
+.cart-coupons { display: grid; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.cart-coupons :is(h3, p) { margin: 0; }
+.cart-coupons > a { justify-self: start; }
+.cart-coupon-selection, .cart-coupon-list {
+  padding: 10px 12px;
+  border: 1px solid var(--mitbol-border);
+  border-radius: 12px;
+  background: var(--mitbol-bg);
+}
+.cart-coupon-selection { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.cart-coupon-selection p { flex: 1 1 160px; }
+.cart-coupon-list > summary { min-height: 44px; padding-block: 10px; color: var(--mitbol-primary-dark); cursor: pointer; font-weight: 700; }
+.cart-coupon-list > ul { display: grid; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.cart-coupon-card { display: grid; gap: 6px; padding: 10px 12px; background: white; border-radius: 10px; }
+.cart-coupon-card button { justify-self: start; }
+.cart-coupon-card button:disabled { opacity: .65; }
+.cart-coupon-benefit { color: var(--mitbol-primary-dark); font-size: .85rem; }
+.cart-coupon-benefit strong { flex-shrink: 0; }
+
 .cart-items-list {
   list-style: none;
   margin: 0;

@@ -2,9 +2,9 @@ import type { CustomerRegistrationInput, UserResponse } from './adminApi'
 
 export const demoProfileEnabled = import.meta.env.DEV && import.meta.env.VITE_DEMO_PROFILE === 'true'
 
-export async function requestDemoProfile<T>(path: string, body?: object, signal?: AbortSignal): Promise<T> {
+export async function requestDemoProfile<T>(path: string, body?: object, signal?: AbortSignal, method = 'POST'): Promise<T> {
   const response = await fetch(`/__mitbol_demo/account/${path}`, body ? {
-    method: 'POST',
+    method,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
     signal,

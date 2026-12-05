@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import BenefitConditions from '../../components/BenefitConditions'
+import type { BenefitCatalog } from '../../components/BenefitConditions'
 import { useAuth } from '../../context/AuthContext'
 import { demoProfileEnabled } from '../../services/demoProfile'
 import { fetchLoyaltyMenu, fetchLoyaltyProgress, fetchLoyaltyWallet, issueLoyaltyIdentification } from '../../services/loyaltyApi'
-import type { CouponConditions, LoyaltyGoal, LoyaltyProgress, LoyaltyWallet, WalletCoupon } from '../../services/loyaltyApi'
+import type { LoyaltyGoal, LoyaltyProgress, LoyaltyWallet, WalletCoupon } from '../../services/loyaltyApi'
 import { formatPrice } from '../../services/menu'
 import { useRequest } from '../../services/useApi'
 import { generateQrMatrix } from '../../utils/qr'
@@ -23,35 +25,8 @@ const walletStatus: Record<WalletCoupon['display_status'], string> = {
   scheduled: 'Programado',
 }
 
-type BenefitCatalog = { names: ReadonlyMap<number, string>; currency: string }
-
 function visitCount(count: number) {
   return `${count} ${count === 1 ? 'visita' : 'visitas'}`
-}
-
-function Conditions({ conditions, catalog }: { conditions: CouponConditions | null; catalog: BenefitCatalog }) {
-  if (!conditions) return <p className="muted">Condiciones de uso por confirmar.</p>
-  const productIds = conditions.product_ids ?? []
-  const names = productIds.map(id => catalog.names.get(id)).filter(name => name !== undefined)
-  return (
-    <details className="loyalty-details">
-      <summary>Condiciones de uso</summary>
-      <ul className="loyalty-conditions">
-        {conditions.scope === 'order' && <li>Aplica al subtotal del pedido.</li>}
-        {conditions.scope === 'products' && names.length > 0 && <li>Productos elegibles: {names.join(', ')}.</li>}
-        {conditions.scope === 'products' && (names.length === 0 || names.length < productIds.length) && (
-          <li>{names.length > 0 ? 'Consulta al personal por los demás productos elegibles.' : 'Consulta al personal por los productos elegibles.'}</li>
-        )}
-        {conditions.minimum_subtotal !== null && <li>Subtotal mínimo de {formatPrice(conditions.minimum_subtotal, catalog.currency)}.</li>}
-        {conditions.minimum_quantity !== null && <li>Compra mínima de {conditions.minimum_quantity} {conditions.minimum_quantity === 1 ? 'unidad' : 'unidades'}.</li>}
-        {conditions.modalities && (
-          <li>Modalidades: {conditions.modalities.map(modality => modality === 'pickup' ? 'Para recoger' : 'Consumo local').join(', ')}.</li>
-        )}
-        {conditions.include_complements !== null && <li>{conditions.include_complements ? 'Incluye complementos.' : 'Excluye complementos.'}</li>}
-        {Boolean(conditions.compatible_discount_ids?.length) && <li>Compatible con descuentos seleccionados.</li>}
-      </ul>
-    </details>
-  )
 }
 
 function GoalBenefit({ goal, catalog }: { goal: LoyaltyGoal; catalog: BenefitCatalog }) {
@@ -60,7 +35,7 @@ function GoalBenefit({ goal, catalog }: { goal: LoyaltyGoal; catalog: BenefitCat
       <p><strong>{goal.reward_name}</strong></p>
       {goal.reward_description && <p>{goal.reward_description}</p>}
       <p className="muted">Vigencia de la recompensa: {goal.valid_days} {goal.valid_days === 1 ? 'día' : 'días'}.</p>
-      <Conditions conditions={goal.conditions} catalog={catalog} />
+      <BenefitConditions conditions={goal.conditions} catalog={catalog} />
     </>
   )
 }
@@ -127,7 +102,7 @@ function WalletCard({ coupon, catalog }: { coupon: WalletCoupon; catalog: Benefi
         Vigencia: <time dateTime={coupon.starts_at}>{dateFormat.format(new Date(coupon.starts_at))}</time>
         {' al '}<time dateTime={coupon.expires_at}>{dateFormat.format(new Date(coupon.expires_at))}</time>
       </p>
-      <Conditions conditions={coupon.conditions_status === 'defined' ? coupon.conditions : null} catalog={catalog} />
+      <BenefitConditions conditions={coupon.conditions_status === 'defined' ? coupon.conditions : null} catalog={catalog} />
     </article>
   )
 }

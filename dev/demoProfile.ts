@@ -16,6 +16,7 @@ const demoUser = {
 interface DemoAccount {
   user: typeof demoUser
   passwordHash: string
+  phone?: string
   recovery?: { token: string; expires: number }
 }
 
@@ -65,6 +66,10 @@ function reply(response: ServerResponse, status: number, body?: object) {
   response.end(body ? JSON.stringify(body) : undefined)
 }
 
+function profile({ user, phone }: DemoAccount) {
+  return { account_id: user.account_id, person_id: user.person_id, email: user.email, name: user.name, phone: phone ?? '' }
+}
+
 function hashPassword(password: string, salt = randomBytes(16).toString('hex')) {
   return `${salt}:${scryptSync(password, salt, 64).toString('hex')}`
 }
@@ -89,14 +94,14 @@ function loadAccounts(file: string): Map<string, DemoAccount> {
       && /^[a-f0-9]{32}:[a-f0-9]{128}$/.test(account.passwordHash))) {
     throw new Error('El archivo local de cuentas de prueba no tiene el formato esperado.')
   }
-  return new Map(accounts.map(({ user, passwordHash }) => [user.email, { user, passwordHash }]))
+  return new Map(accounts.map(({ user, passwordHash, phone }) => [user.email, { user, passwordHash, phone }]))
 }
 
 function saveAccounts(directory: string, file: string, accounts: DemoAccount[]) {
   mkdirSync(directory, { recursive: true })
   const pending = join(directory, `.env.accounts-${randomBytes(8).toString('hex')}.tmp`)
   try {
-    writeFileSync(pending, JSON.stringify(accounts.map(({ user, passwordHash }) => ({ user, passwordHash }))), { mode: 0o600, flag: 'wx' })
+    writeFileSync(pending, JSON.stringify(accounts.map(({ user, passwordHash, phone }) => ({ user, passwordHash, phone }))), { mode: 0o600, flag: 'wx' })
     renameSync(pending, file)
   } finally {
     rmSync(pending, { force: true })
@@ -149,6 +154,9 @@ export function demoProfile(): Plugin {
           if (session && !signedIn) response.setHeader('Set-Cookie', clearCookie)
           return reply(response, 200, { user: signedIn?.user ?? null })
         }
+        if (request.method === 'GET' && route === '/profile') {
+          return signedIn ? reply(response, 200, profile(signedIn)) : reply(response, 401, { detail: 'Inicia sesión para consultar tu perfil.' })
+        }
         if (request.method === 'GET' && (route === '/loyalty/progress' || route === '/loyalty/wallet')) {
           if (!signedIn) return reply(response, 401, { detail: 'Inicia sesión para consultar tu lealtad.' })
           if (route === '/loyalty/progress') return reply(response, 200, loyaltyProgress(signedIn.user.account_id))
@@ -161,7 +169,8 @@ export function demoProfile(): Plugin {
           return reply(response, 200, { coupons: wallet.slice(offset, offset + limit), has_more: offset + limit < wallet.length })
         }
 
-        if (request.method !== 'POST') return reply(response, 404, { detail: 'Ruta de prueba desconocida.' })
+        const updatingProfile = request.method === 'PATCH' && route === '/profile'
+        if (request.method !== 'POST' && !updatingProfile) return reply(response, 404, { detail: 'Ruta de prueba desconocida.' })
         if (request.headers.origin !== `http://${request.headers.host}`) {
           return reply(response, 403, { detail: 'Abre el perfil desde el origen del servidor de desarrollo.' })
         }
@@ -174,6 +183,25 @@ export function demoProfile(): Plugin {
           fields = await readFields(request)
         } catch {
           return reply(response, 400, { detail: 'Solicitud de prueba inválida.' })
+        }
+        if (updatingProfile) {
+          if (!signedIn) return reply(response, 401, { detail: 'Inicia sesión para editar tu perfil.' })
+          const keys = Object.keys(fields)
+          if (!keys.length || keys.some(key => key !== 'name' && key !== 'phone')) {
+            return reply(response, 422, { detail: 'Solo puedes actualizar tu nombre y teléfono.' })
+          }
+          const name = typeof fields.name === 'string' ? fields.name.trim() : ''
+          const phone = typeof fields.phone === 'string' ? fields.phone.trim().replace(/[ ()-]/g, '') : ''
+          if (keys.includes('name') && (!name || Array.from(name).length > 100 || /[\p{C}\p{Z}]/u.test(name.replaceAll(' ', '')))) {
+            return reply(response, 422, { detail: 'Ingresa un nombre válido.' })
+          }
+          if (keys.includes('phone') && !/^\+?[0-9]{7,15}$/.test(phone)) {
+            return reply(response, 422, { detail: 'Ingresa un teléfono de 7 a 15 dígitos.' })
+          }
+          const updated = { ...signedIn, user: { ...signedIn.user, name: name || signedIn.user.name }, phone: phone || signedIn.phone }
+          if (!persist(Array.from(accounts.values(), current => current === signedIn ? updated : current), response)) return
+          Object.assign(signedIn, updated)
+          return reply(response, 200, profile(signedIn))
         }
         const email = typeof fields.email === 'string' ? fields.email.trim().toLowerCase() : ''
         const account = accounts.get(email)
@@ -205,7 +233,7 @@ export function demoProfile(): Plugin {
             }
             const id = accounts.size
             const user = { account_id: id, person_id: id, name, email, roles: [], permissions: [] }
-            const newAccount = { user, passwordHash: hashPassword(password) }
+            const newAccount = { user, passwordHash: hashPassword(password), phone }
             if (!persist([...accounts.values(), newAccount], response)) return
             accounts.set(email, newAccount)
             return reply(response, 201, { user })

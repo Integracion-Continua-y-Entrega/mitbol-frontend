@@ -4,7 +4,10 @@ import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import { registerCustomer, requestPasswordRecovery } from '../../services/adminApi'
 import { BACKEND_URL } from '../../services/config'
+import { fetchCustomerProfile, updateCustomerProfile } from '../../services/customerProfileApi'
+import type { CustomerProfile } from '../../services/customerProfileApi'
 import { demoAccount, demoProfileEnabled } from '../../services/demoProfile'
+import { useRequest } from '../../services/useApi'
 import './account.css'
 
 const recoveryPath = '/recuperar-contrasena'
@@ -54,6 +57,87 @@ export function AccountLayout({ title, children, backTo = '/', backLabel = 'Volv
   )
 }
 
+function EditableProfile({ initialProfile }: { initialProfile: CustomerProfile }) {
+  const { refreshSession } = useAuth()
+  const [profile, setProfile] = useState(initialProfile)
+  const [editing, setEditing] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [feedback, setFeedback] = useState<{ text: string; error: boolean }>()
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (saving) return
+    const values = new FormData(event.currentTarget)
+    const name = String(values.get('profileName')).trim()
+    const phone = String(values.get('profilePhone')).trim().replace(/[ ()-]/g, '')
+    if (!name || name.length > 100 || /[\p{C}\p{Z}]/u.test(name.replaceAll(' ', ''))) {
+      setFeedback({ text: 'Ingresa un nombre válido de hasta 100 caracteres.', error: true })
+      return
+    }
+    if (phone !== profile.phone && !/^\+?[0-9]{7,15}$/.test(phone)) {
+      setFeedback({ text: 'Ingresa un teléfono de 7 a 15 dígitos. El signo + inicial es opcional.', error: true })
+      return
+    }
+    const changes = { ...(name !== profile.name && { name }), ...(phone !== profile.phone && { phone }) }
+    if (!Object.keys(changes).length) {
+      setEditing(false)
+      setFeedback({ text: 'No hay cambios por guardar.', error: false })
+      return
+    }
+    setSaving(true)
+    setFeedback(undefined)
+    try {
+      const saved = await updateCustomerProfile(changes)
+      if (saved.account_id !== profile.account_id) throw new Error('La cuenta cambió. Vuelve a abrir tu perfil.')
+      setProfile(saved)
+      setEditing(false)
+      setFeedback({ text: 'Tus datos se actualizaron correctamente.', error: false })
+      await refreshSession()
+    } catch (err) {
+      setFeedback({ text: errorMessage(err), error: true })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="customer-profile">
+      <dl className="customer-profile-data">
+        <div><dt>Correo electrónico</dt><dd>{profile.email}</dd></div>
+        {!editing && <><div><dt>Nombre</dt><dd>{profile.name}</dd></div><div><dt>Teléfono</dt><dd>{profile.phone || 'Sin teléfono registrado'}</dd></div></>}
+      </dl>
+      {feedback && <p className={feedback.error ? 'account-error' : 'account-status'} role={feedback.error ? 'alert' : 'status'}>{feedback.text}</p>}
+      {editing ? (
+        <form className="account-form" onSubmit={save}>
+          <label>Nombre <input name="profileName" type="text" autoComplete="name" maxLength={100} defaultValue={profile.name} required disabled={saving} /></label>
+          <label>Teléfono <input name="profilePhone" type="tel" autoComplete="tel" maxLength={26} defaultValue={profile.phone} disabled={saving} /></label>
+          <div className="account-actions customer-profile-actions">
+            <button className="btn-primary" type="submit" disabled={saving}>{saving ? 'Guardando…' : 'Guardar cambios'}</button>
+            <button className="btn-outlined" type="button" disabled={saving} onClick={() => { setEditing(false); setFeedback(undefined) }}>Cancelar</button>
+          </div>
+        </form>
+      ) : <button className="btn-outlined" type="button" onClick={() => { setEditing(true); setFeedback(undefined) }}>Editar perfil</button>}
+    </div>
+  )
+}
+
+function ProfileDetails({ accountId, name, email }: { accountId: number; name: string; email: string }) {
+  const { result, retry } = useRequest('/api/auth/profile', fetchCustomerProfile)
+  if (result.status === 'success' && result.data.account_id === accountId) return <EditableProfile initialProfile={result.data} />
+  return (
+    <>
+      <p className="account-name">{name}</p>
+      <p className="muted">{email}</p>
+      {result.status === 'loading' ? <p role="status">Consultando tus datos…</p> : (
+        <>
+          <p className="account-error" role="alert">{result.status === 'error' ? result.message : 'La cuenta cambió. Vuelve a consultar tu perfil.'}</p>
+          <button className="btn-outlined" type="button" onClick={retry}>Reintentar perfil</button>
+        </>
+      )}
+    </>
+  )
+}
+
 function AccountAccess() {
   const { login, logout, user, loading } = useAuth()
   const navigate = useNavigate()
@@ -77,7 +161,7 @@ function AccountAccess() {
     try {
       await login(String(data.get('email')).trim(), String(data.get('password')))
       const returnTo = state?.returnTo
-      if (typeof returnTo === 'string' && (returnTo === '/perfil/lealtad' || /^\/perfil\/pedidos(?:\/[a-z0-9-]+)?(?:\?[^#]*)?$/i.test(returnTo))) {
+      if (typeof returnTo === 'string' && (returnTo === '/?vista=carrito' || returnTo === '/perfil/lealtad' || /^\/perfil\/pedidos(?:\/[a-z0-9-]+)?(?:\?[^#]*)?$/i.test(returnTo))) {
         navigate(returnTo, { replace: true })
       } else if (showPasswordReset || registeredEmail) {
         navigate('/perfil', { replace: true })
@@ -106,8 +190,7 @@ function AccountAccess() {
       {error && <p className="account-error" role="alert">{error}</p>}
       {user ? (
         <>
-          <p className="account-name">{user.name}</p>
-          <p className="muted">{user.email}</p>
+          <ProfileDetails key={user.account_id} accountId={user.account_id} name={user.name} email={user.email} />
           <div className="account-actions">
             <Link className="btn-primary" to="/perfil/pedidos">Mis pedidos</Link>
             <Link className="btn-outlined" to="/perfil/lealtad">Mi lealtad</Link>
