@@ -178,6 +178,15 @@ interface AdminRequestOptions extends RequestInit {
   skipCsrfFetch?: boolean
 }
 
+class AdminHttpError extends Error {
+  readonly status: number
+
+  constructor(message: string, status: number) {
+    super(message)
+    this.status = status
+  }
+}
+
 export async function adminFetch<T>(path: string, options: AdminRequestOptions = {}): Promise<T> {
   const { publicAuth, skipCsrfFetch, headers, ...rest } = options
   const method = (rest.method || 'GET').toUpperCase()
@@ -215,7 +224,7 @@ export async function adminFetch<T>(path: string, options: AdminRequestOptions =
   })
 
   if (!response.ok) {
-    throw new Error(await extractErrorMessage(response))
+    throw new AdminHttpError(await extractErrorMessage(response), response.status)
   }
 
   if (isMutation && path.startsWith('/api/admin/')) {
@@ -278,7 +287,9 @@ export async function fetchCsrfToken(): Promise<{ csrf_token: string }> {
 
 export async function logoutAdmin(): Promise<void> {
   try {
-    await adminFetch<unknown>('/api/auth/logout', { method: 'POST' })
+    await adminFetch<void>('/api/auth/logout', { method: 'POST', body: '{}' })
+  } catch (error) {
+    if (!(error instanceof AdminHttpError) || error.status !== 401) throw error
   } finally {
     setCsrfToken(null)
   }
@@ -286,7 +297,7 @@ export async function logoutAdmin(): Promise<void> {
 
 export async function logoutAllAdmin(): Promise<void> {
   try {
-    await adminFetch<unknown>('/api/auth/logout-all', { method: 'POST' })
+    await adminFetch<void>('/api/auth/logout-all', { method: 'POST', body: '{}' })
   } finally {
     setCsrfToken(null)
   }
