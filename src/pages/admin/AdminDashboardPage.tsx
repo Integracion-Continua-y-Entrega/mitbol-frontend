@@ -1330,6 +1330,8 @@ export default function AdminDashboardPage() {
   const { result, retry } = useApi('/api/menu', parseMenu)
   const [activeTab, setActiveTab] = useState<AdminTab>('availability')
   const [cachedMenu, setCachedMenu] = useState<MenuResponse | null>(null)
+  const [closingSession, setClosingSession] = useState(false)
+  const [logoutError, setLogoutError] = useState('')
 
   if (result.status === 'success' && result.data && result.data !== cachedMenu) {
     setCachedMenu(result.data)
@@ -1338,6 +1340,21 @@ export default function AdminDashboardPage() {
   const activeData = result.status === 'success' ? result.data : cachedMenu
   const products = activeData ? activeData.products : []
   const currency = activeData ? activeData.currency : 'MXN'
+
+  async function handleLogout() {
+    if (closingSession) return
+    setClosingSession(true)
+    setLogoutError('')
+    try {
+      await logout()
+    } catch (error) {
+      setLogoutError(error instanceof Error && !(error instanceof TypeError)
+        ? error.message
+        : 'No fue posible cerrar sesión. Inténtalo de nuevo.')
+    } finally {
+      setClosingSession(false)
+    }
+  }
 
   return (
     <div className="admin-page">
@@ -1359,8 +1376,8 @@ export default function AdminDashboardPage() {
               </div>
             )}
             <Link to="/" className="btn-outlined">Ver menú público</Link>
-            <button type="button" className="btn-secondary" onClick={() => void logout()}>
-              Cerrar sesión
+            <button type="button" className="btn-secondary" disabled={closingSession} onClick={() => void handleLogout()}>
+              {closingSession ? 'Cerrando sesión…' : 'Cerrar sesión'}
             </button>
           </div>
         </div>
@@ -1381,6 +1398,7 @@ export default function AdminDashboardPage() {
         </nav>
 
         <main className="admin-content">
+          {logoutError && <div className="notice error" role="alert"><p>{logoutError}</p></div>}
           {result.status === 'loading' && !activeData && (
             <div className="notice"><p>Cargando productos desde el backend…</p></div>
           )}
